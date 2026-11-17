@@ -7,11 +7,36 @@
  * - Transparent, efficient, seamless
  */
 
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { detectVault, loadConfig } from "../config/index.ts";
 import { loadIndex } from "../index/storage.mjs";
 import { buildAndSaveIndex } from "../index/builder.mjs";
 import { search } from "../search/recall.mjs";
+
+/**
+ * Quickly count .md files in a vault (non-recursive for speed)
+ * Uses a simple traversal that skips hidden dirs and known excludes
+ */
+function countVaultFiles(dir: string, depth = 0): number {
+  if (depth > 8) return 0; // safety limit
+  let count = 0;
+  try {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      if (entry.isDirectory()) {
+        count += countVaultFiles(join(dir, entry.name), depth + 1);
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        count++;
+      }
+    }
+  } catch {
+    // Permission or other error — skip
+  }
+  return count;
+}
 
 /**
  * Search result type (from recall.mjs)
@@ -136,7 +161,22 @@ export function registerAutoRecall(pi: ExtensionAPI): void {
             return;
           }
         } else {
-          index = loadResult.index;
+          // Index valid — check if file count matches vault (new/deleted files)
+          const indexedCount = Object.keys(loadResult.index.files).length;
+          const vaultCount = countVaultFiles(vault.root);
+          if (vaultCount !== indexedCount && config.index.autoRebuild) {
+            try {
+              index = buildAndSaveIndex(vault.root);
+              console.log(
+                `[pi-obsidian-wiki] Index updated: ${Object.keys(index.files).length} files (was ${indexedCount})`
+              );
+            } catch {
+              // Rebuild failed — use stale index rather than skip
+              index = loadResult.index;
+            }
+          } else {
+            index = loadResult.index;
+          }
         }
       } catch (loadError) {
         // Index load failed - silent skip

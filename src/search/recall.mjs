@@ -8,6 +8,29 @@ import { scoreAllDocuments } from './scorer.mjs';
 import { loadIndex } from '../index/storage.mjs';
 
 /**
+ * 快速统计 vault 中 .md 文件数量（不解析内容）
+ * @param {string} dir
+ * @param {number} depth
+ * @returns {number}
+ */
+function countVaultFiles(dir, depth = 0) {
+  if (depth > 8) return 0;
+  let count = 0;
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      if (entry.isDirectory()) {
+        count += countVaultFiles(path.join(dir, entry.name), depth + 1);
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        count++;
+      }
+    }
+  } catch { /* skip */ }
+  return count;
+}
+
+/**
  * 生成查询词的高亮片段
  * @param {string} text - 原文本
  * @param {Array<string>} queryTokens - 查询词
@@ -117,6 +140,21 @@ export async function search(vaultPath, query, options = {}) {
       }
     } catch (error) {
       throw new Error(`索引重建失败: ${error.message}`);
+    }
+  } else {
+    // 索引有效，但检查文件数量是否变化
+    const vaultCount = countVaultFiles(vaultPath);
+    const indexedCount = Object.keys(loadResult.index.files).length;
+    if (vaultCount !== indexedCount) {
+      console.log(`[pi-obsidian-wiki] 文件数量变化 (${indexedCount} → ${vaultCount})，增量重建...`);
+      try {
+        const { buildAndSaveIndex } = await import('../index/builder.mjs');
+        buildAndSaveIndex(vaultPath);
+        loadResult = loadIndex(vaultPath);
+      } catch (error) {
+        // 重建失败，继续使用旧索引
+        console.warn(`[pi-obsidian-wiki] 增量重建失败，使用旧索引: ${error.message}`);
+      }
     }
   }
   
