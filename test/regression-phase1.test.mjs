@@ -20,7 +20,7 @@ const BASELINE_RECALL = 0.933; // 阶段0基线
 const TOP_K = 10;
 
 // 运行测试
-function runRegressionTest() {
+async function runRegressionTest() {
   console.log('='.repeat(60));
   console.log('阶段1回归测试：索引+检索层');
   console.log('='.repeat(60));
@@ -75,7 +75,7 @@ function runRegressionTest() {
     // 搜索ops-wiki
     if (isOpsQuery || (!isOpsQuery && !isSekhmetQuery)) {
       try {
-        const opsResult = search(OPS_WIKI_PATH, query.query, { limit: TOP_K });
+        const opsResult = await search(OPS_WIKI_PATH, query.query, { limit: TOP_K });
         searchResults = searchResults.concat(
           opsResult.results.map(r => ({ ...r, vault: 'ops-wiki' }))
         );
@@ -87,7 +87,7 @@ function runRegressionTest() {
     // 搜索sekhmet-wiki
     if (isSekhmetQuery) {
       try {
-        const sekhmetResult = search(SEKHMET_WIKI_PATH, query.query, { limit: TOP_K });
+        const sekhmetResult = await search(SEKHMET_WIKI_PATH, query.query, { limit: TOP_K });
         searchResults = searchResults.concat(
           sekhmetResult.results.map(r => ({ ...r, vault: 'sekhmet-wiki' }))
         );

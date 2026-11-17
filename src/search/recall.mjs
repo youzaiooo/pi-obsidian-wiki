@@ -92,9 +92,9 @@ function formatResults(scoredResults, index, queryTokens, limit) {
  * @param {object} options - 选项
  *   - limit: number - 返回结果数量（默认10）
  *   - weights: object - 字段权重
- * @returns {{results: Array, query: string, totalMatches: number, vault: string}}
+ * @returns {Promise<{results: Array, query: string, totalMatches: number, vault: string}>}
  */
-export function search(vaultPath, query, options = {}) {
+export async function search(vaultPath, query, options = {}) {
   const { limit = 10, weights } = options;
   
   // 加载索引

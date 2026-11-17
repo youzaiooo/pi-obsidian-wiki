@@ -18,13 +18,10 @@ if [ $# -eq 0 ]; then
 fi
 
 VAULT_PATH="$1"
-DROP_IN_DIR="/etc/systemd/system/pi-web.service.d"
-DROP_IN_FILE="$DROP_IN_DIR/wiki.conf"
 BASHRC="$HOME/.bashrc"
-PROFILE="$HOME/.profile"
 
 echo "====================================================================="
- echo "设置 pi-obsidian-wiki 环境变量"
+echo "设置 pi-obsidian-wiki 环境变量"
 echo "====================================================================="
 echo
 
@@ -38,33 +35,65 @@ fi
 echo "Vault路径: $VAULT_PATH"
 echo
 
-# 方法1: systemd drop-in（如果Pi作为systemd服务运行）
-echo "[1/3] 配置systemd drop-in（为systemd服务准备）..."
+# 方法1: systemd服务配置
+echo "[1/3] 配置systemd服务..."
 
-if sudo mkdir -p "$DROP_IN_DIR" 2>/dev/null; then
-  cat <<EOF | sudo tee "$DROP_IN_FILE" > /dev/null
+# 检查用户级服务
+if systemctl --user list-units --type=service --all 2>/dev/null | grep -q pi-web; then
+  echo "  ✓ 检测到用户级Pi服务 (systemctl --user pi-web.service)"
+  
+  USER_DROP_IN_DIR="$HOME/.config/systemd/user/pi-web.service.d"
+  USER_DROP_IN_FILE="$USER_DROP_IN_DIR/wiki.conf"
+  
+  mkdir -p "$USER_DROP_IN_DIR"
+  
+  cat > "$USER_DROP_IN_FILE" <<EOF
 [Service]
 Environment="WIKI_HOME=$VAULT_PATH"
 EOF
-  echo "  ✓ systemd配置已写入: $DROP_IN_FILE"
   
-  # 尝试重载systemd
-  if sudo systemctl daemon-reload 2>/dev/null; then
-    echo "  ✓ systemd已重载"
-    
-    # 尝试重启服务（如果存在）
-    if systemctl is-active --quiet pi-web 2>/dev/null; then
-      sudo systemctl restart pi-web
-      echo "  ✓ pi-web服务已重启"
-    elif systemctl list-units --type=service --all | grep -q pi 2>/dev/null; then
-      echo "  ⚠ 检测到Pi相关服务，但不是pi-web.service"
-      echo "    请手动重启Pi服务以应用环境变量"
-    else
-      echo "  ℹ Pi不作为systemd服务运行（配置已保留，将来可用）"
-    fi
+  echo "  ✓ 用户服务配置已写入: $USER_DROP_IN_FILE"
+  
+  systemctl --user daemon-reload
+  echo "  ✓ 用户服务已重载"
+  
+  if systemctl --user restart pi-web 2>/dev/null; then
+    echo "  ✓ pi-web用户服务已重启"
+  else
+    echo "  ⚠ 无法重启pi-web服务，请手动运行:"
+    echo "    systemctl --user restart pi-web"
   fi
+  
+# 检查系统级服务
+elif systemctl list-units --type=service --all 2>/dev/null | grep -q pi-web; then
+  echo "  ✓ 检测到系统级Pi服务 (sudo systemctl pi-web.service)"
+  
+  SYSTEM_DROP_IN_DIR="/etc/systemd/system/pi-web.service.d"
+  SYSTEM_DROP_IN_FILE="$SYSTEM_DROP_IN_DIR/wiki.conf"
+  
+  if sudo mkdir -p "$SYSTEM_DROP_IN_DIR" 2>/dev/null; then
+    cat <<EOF | sudo tee "$SYSTEM_DROP_IN_FILE" > /dev/null
+[Service]
+Environment="WIKI_HOME=$VAULT_PATH"
+EOF
+    echo "  ✓ 系统服务配置已写入: $SYSTEM_DROP_IN_FILE"
+    
+    sudo systemctl daemon-reload
+    echo "  ✓ 系统服务已重载"
+    
+    if sudo systemctl restart pi-web 2>/dev/null; then
+      echo "  ✓ pi-web系统服务已重启"
+    else
+      echo "  ⚠ 无法重启pi-web服务，请手动运行:"
+      echo "    sudo systemctl restart pi-web"
+    fi
+  else
+    echo "  ⚠ 无sudo权限，跳过系统服务配置"
+  fi
+  
 else
-  echo "  ⚠ 无sudo权限，跳过systemd配置"
+  echo "  ℹ 未检测到Pi systemd服务"
+  echo "    如果Pi将来作为服务运行，可重新运行此脚本"
 fi
 
 echo
@@ -72,9 +101,10 @@ echo
 # 方法2: ~/.bashrc（用户shell环境）
 echo "[2/3] 配置用户shell环境..."
 
-if grep -q "WIKI_HOME" "$BASHRC" 2>/dev/null; then
+if grep -q "export WIKI_HOME=" "$BASHRC" 2>/dev/null; then
   echo "  ℹ ~/.bashrc中已存在WIKI_HOME配置"
-  echo "    当前值: $(grep WIKI_HOME "$BASHRC" | head -1)"
+  CURRENT_VALUE=$(grep "export WIKI_HOME=" "$BASHRC" | head -1)
+  echo "    当前值: $CURRENT_VALUE"
   read -p "    是否更新? (y/N): " -n 1 -r
   echo
   if [[ $REPLY =~ ^[Yy]$ ]]; then
@@ -105,11 +135,12 @@ echo
 echo "环境变量已设置为: $WIKI_HOME"
 echo
 echo "验证方法:"
-echo "  1. 新终端中: echo \$WIKI_HOME"
-echo "  2. Pi中测试: wiki_search({query: \"test\"})"
+echo "  1. 当前shell中: echo \$WIKI_HOME"
+echo "  2. 新终端中: echo \$WIKI_HOME"
+echo "  3. Pi中测试: wiki_search({query: \"test\"})"
 echo
 echo "如果wiki_search提示'WIKI_HOME未设置':"
 echo "  - 重新打开终端（使.bashrc生效）"
 echo "  - 或运行: source ~/.bashrc"
-echo "  - 或手动: export WIKI_HOME=\"$VAULT_PATH\""
+echo "  - 如果Pi是systemd服务，确认已重启服务"
 echo
