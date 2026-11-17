@@ -98,10 +98,26 @@ export function search(vaultPath, query, options = {}) {
   const { limit = 10, weights } = options;
   
   // 加载索引
-  const loadResult = loadIndex(vaultPath);
+  let loadResult = loadIndex(vaultPath);
   
+  // 如果索引无效，自动重建
   if (!loadResult.valid) {
-    throw new Error(`Failed to load index: ${loadResult.reason}`);
+    console.log(`[pi-obsidian-wiki] 索引无效（${loadResult.reason}），自动重建...`);
+    
+    try {
+      const { buildAndSaveIndex } = await import('../index/builder.mjs');
+      buildAndSaveIndex(vaultPath);
+      console.log(`[pi-obsidian-wiki] ✓ 索引重建完成`);
+      
+      // 重新加载
+      loadResult = loadIndex(vaultPath);
+      
+      if (!loadResult.valid) {
+        throw new Error(`索引重建后仍然无效: ${loadResult.reason}`);
+      }
+    } catch (error) {
+      throw new Error(`索引重建失败: ${error.message}`);
+    }
   }
   
   const index = loadResult.index;
