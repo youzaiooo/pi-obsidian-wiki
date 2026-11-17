@@ -1,0 +1,276 @@
+{
+  "meta": {
+    "version": "1.0.0",
+    "created": "2026-11-17",
+    "description": "回归查询集：30条查询用于建立基线召回率与噪声率",
+    "minRecallAt10": 0.70
+  },
+  "queries": [
+    {
+      "id": "Q001",
+      "query": "怎么配mihomo的dns",
+      "expectedPages": [
+        "ops-wiki/concepts/mihomo-dns.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "mihomo DNS 配置"
+    },
+    {
+      "id": "Q002",
+      "query": "家里的网络拓扑",
+      "expectedPages": [
+        "ops-wiki/concepts/home-network-topology.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "家庭网络架构与设备"
+    },
+    {
+      "id": "Q003",
+      "query": "es all shards failed怎么办",
+      "expectedPages": [
+        "ops-wiki/concepts/es-cluster-troubleshooting.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "ES 集群故障处理 (all shards failed)"
+    },
+    {
+      "id": "Q004",
+      "query": "怎么部署honeyguide",
+      "expectedPages": [
+        "ops-wiki/concepts/honeyguide-deployment.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "HoneyGuide 部署运维"
+    },
+    {
+      "id": "Q005",
+      "query": "soar集成了哪些系统",
+      "expectedPages": [
+        "ops-wiki/concepts/soar-integrations.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "SOAR 外部系统集成"
+    },
+    {
+      "id": "Q006",
+      "query": "mihomo规则怎么写",
+      "expectedPages": [
+        "ops-wiki/concepts/mihomo-rules.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "mihomo 路由规则 (Rules)"
+    },
+    {
+      "id": "Q007",
+      "query": "企业微信api在哪",
+      "expectedPages": [
+        "ops-wiki/concepts/wecom-api-index.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "企业微信 API 文档索引"
+    },
+    {
+      "id": "Q008",
+      "query": "烽火5g路由器型号",
+      "expectedPages": [
+        "ops-wiki/entities/fiberhome-cpe-pro-2.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "烽火 5G CPE Pro 2（LG6151M）"
+    },
+    {
+      "id": "Q009",
+      "query": "splunk怎么搜索",
+      "expectedPages": [
+        "ops-wiki/concepts/splunk-search-manual.md",
+        "sekhmet-wiki/concepts/splunk-search-manual.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "Splunk Enterprise 检索入门",
+      "notes": "两个库都有相同页面，任一命中都算成功"
+    },
+    {
+      "id": "Q010",
+      "query": "mihomo的proxy-providers",
+      "expectedPages": [
+        "ops-wiki/concepts/mihomo-proxy-providers.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "代理提供者"
+    },
+    {
+      "id": "Q011",
+      "query": "天镜api怎么认证",
+      "expectedPages": [
+        "sekhmet-wiki/concepts/venus-api-overview.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "天镜 REST API 架构与认证"
+    },
+    {
+      "id": "Q012",
+      "query": "深信服sip怎么登录",
+      "expectedPages": [
+        "sekhmet-wiki/entities/sangfor-sip-web-console.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "SANGFOR SIP Web 管控台（443）：登录流程与会话机制"
+    },
+    {
+      "id": "Q013",
+      "query": "天镜扫描器",
+      "expectedPages": [
+        "sekhmet-wiki/entities/venus-scanner.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "天镜脆弱性扫描与管理系统"
+    },
+    {
+      "id": "Q014",
+      "query": "mihomo fake-ip是什么",
+      "expectedPages": [
+        "ops-wiki/concepts/mihomo-dns.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "mihomo DNS 配置 - fake-ip 模式",
+      "notes": "从小标题生成"
+    },
+    {
+      "id": "Q015",
+      "query": "honeyguide怎么管理角色",
+      "expectedPages": [
+        "ops-wiki/concepts/honeyguide-auth.md"
+      ],
+      "source": "synthetic",
+      "originalTitle": "HoneyGuide 认证授权 - 角色管理",
+      "notes": "从小标题生成"
+    },
+    {
+      "id": "Q016",
+      "query": "pve网络只有ipv6是什么原因",
+      "expectedPages": [
+        "ops-wiki/concepts/home-network-topology.md"
+      ],
+      "source": "historical",
+      "notes": "方案文档示例场景"
+    },
+    {
+      "id": "Q017",
+      "query": "openclash配置",
+      "expectedPages": [
+        "ops-wiki/concepts/mihomo-config-overview.md",
+        "ops-wiki/entities/mihomo-platform.md"
+      ],
+      "source": "historical",
+      "notes": "OpenClash使用mihomo核心"
+    },
+    {
+      "id": "Q018",
+      "query": "sangfor sip api怎么调用",
+      "expectedPages": [
+        "sekhmet-wiki/entities/sangfor-sip-api.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q019",
+      "query": "honeyguide事件查询接口",
+      "expectedPages": [
+        "ops-wiki/concepts/honeyguide-event-query.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q020",
+      "query": "企业微信机器人怎么发消息",
+      "expectedPages": [
+        "ops-wiki/concepts/wecom-api-webhook.md",
+        "ops-wiki/concepts/wecom-api-groupbot.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q021",
+      "query": "soar剧本怎么写",
+      "expectedPages": [
+        "ops-wiki/concepts/soar-playbook.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q022",
+      "query": "天镜扫描任务api",
+      "expectedPages": [
+        "sekhmet-wiki/entities/venus-rest-api.md",
+        "sekhmet-wiki/concepts/venus-api-overview.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q023",
+      "query": "mihomo代理组配置",
+      "expectedPages": [
+        "ops-wiki/concepts/mihomo-proxy-groups.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q024",
+      "query": "家里5g路由器型号",
+      "expectedPages": [
+        "ops-wiki/entities/fiberhome-cpe-pro-2.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q025",
+      "query": "wecom access_token获取",
+      "expectedPages": [
+        "ops-wiki/concepts/wecom-api-auth.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q026",
+      "query": "honeyguide部署要求",
+      "expectedPages": [
+        "ops-wiki/concepts/honeyguide-deployment.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q027",
+      "query": "mihomo订阅地址配置",
+      "expectedPages": [
+        "ops-wiki/concepts/mihomo-proxy-providers.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q028",
+      "query": "win10 vpn断网",
+      "expectedPages": [
+        "ops-wiki/analyses/win10-tools-vpn-freeze-2026-11-01.md"
+      ],
+      "source": "historical",
+      "notes": "真实排障案例"
+    },
+    {
+      "id": "Q029",
+      "query": "soar作战室",
+      "expectedPages": [
+        "ops-wiki/concepts/soar-war-room.md"
+      ],
+      "source": "historical"
+    },
+    {
+      "id": "Q030",
+      "query": "lg6151m固件",
+      "expectedPages": [
+        "ops-wiki/concepts/fiberhome-lg6151m-custom-firmware.md",
+        "ops-wiki/entities/fiberhome-cpe-pro-2.md"
+      ],
+      "source": "historical"
+    }
+  ]
+}
