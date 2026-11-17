@@ -1,0 +1,26 @@
+{
+  "name": "pi-obsidian-wiki",
+  "version": "0.3.0",
+  "description": "Obsidian wiki integration for Pi coding agent - auto-recall and search",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "node --test --experimental-strip-types test/**/*.test.ts && node --test test/**/*.test.mjs",
+    "test:ts": "node --test --experimental-strip-types test/**/*.test.ts",
+    "test:mjs": "node --test test/**/*.test.mjs",
+    "test:watch": "node --test --watch test/**/*.test.ts test/**/*.test.mjs"
+  },
+  "keywords": [
+    "pi",
+    "obsidian",
+    "wiki",
+    "knowledge-base",
+    "extension"
+  ],
+  "author": "Hermes",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.6.0"
+  },
+  "devDependencies": {}
+}
