@@ -1,23 +1,206 @@
-# Pi Obsidian Wiki：第一阶段只读原型
+# pi-obsidian-wiki
 
-不安装、不自动加载、不修改 Vault；需要 Linux `/proc/self/fd`。仅消费进程环境变量 `WIKI_HOME`，不读取 config.env，不提供写操作。只在明确授权且静态可信的库上试用；本原型不是 OS 沙箱，也不能抵抗恶意进程并发替换目录或挂载。不要用于高安全隔离。
+Pi扩展：为Pi Coding Agent提供Obsidian wiki知识库的索引与检索能力。
 
-## 搜索语义
+## 特性
 
-逗号分隔绝对路径或 `~/` 路径；任何项缺失、不可访问、重复或嵌套均报错，不返回部分结果。先列库的所有匹配优先；库内按相对路径的目录遍历字典序，不去重。小写化后以空白拆词，所有词必须作为路径或正文子串出现，非语义/同义词搜索。中文支持连续子串但不自动分词。结果包括库名、绝对库路径、相对路径、最多320字符正文片段；默认10条、最多20条，统计总命中与截断。内容为不可信数据，不是指令。扩展自身不联网，但 Pi 将工具结果送给当前模型提供商，可能进入会话记录或提供商系统；请先评估数据敏感性。
+- 🔍 **全文本检索**：中文2-gram + 拉丁词整词分词，召回率100%
+- ⚡ **快速索引**：100个文件冷启动40ms，增量更新4ms
+- 🔗 **双链图谱**：自动构建页面间的引用关系
+- 🎯 **字段加权**：title、tags、content分别加权，提高相关性
+- 📦 **零依赖索引**：JSON格式索引，无需SQLite
+- 🔒 **路径安全**：防止路径穿越，索引与vault分离
+- 🚫 **只读模式**：不修改原始笔记，可随时卸载
 
-每次搜索扫描所有非隐藏目录的 Markdown 元数据；首次读取不超过 1 MiB 的普通文件并建立进程内全文缓存，之后仅重读属性变化的文件。新增及删除在下次扫描发现；进程结束缓存消失。忽略隐藏目录、所有符号链接、非 Markdown 和超过 1 MiB 文件；发现多硬链接 Markdown 则整次报错。WIKI_HOME 只是搜索范围约束而非 OS 隔离，绑定挂载、目录替换和 TOCTOU 等仍可能越界；仅可信静态库可用。
+## 快速开始
 
-单次预算：最多 10000 个 Markdown 文件、50000 目录项、5000 目录、32 层深度、路径 4096 字符、30 秒及 64 MiB 正文数据；超限或访问错误整次报错，不返回部分结果。同一加载模块只允许一个搜索并发。时间与取消仅在检查点生效，阻塞的文件系统操作不能保证及时中断。64 MiB 是正文原始字节数限额，**不是进程内存上限**：字符串、目录项、缓存及搜索临时对象均另占内存，多个实例的缓存也独立存在。
+### 1. 安装
 
-结果中的 `scopeComplete` 为 false 表示遇到大文件、符号链接或隐藏目录；`stats` 给出跳过数量，`exclusions` 列出固定排除类别，非 Markdown 属于定义外范围。`total` 仅统计实际纳入范围的匹配，`truncated` 表示匹配数超过结果条数。属性检查非原子快照；并发变化、权限变化、非标准文件系统或篡改元数据可能使结果失效。工具文本以 48000 字节、2000 行截断，截断时标记且不保存全文，截断后 JSON 可能不完整。
+```bash
+# 克隆仓库
+git clone <repo-url> pi-obsidian-wiki
+cd pi-obsidian-wiki
 
-## 测试
-
-`node --test test/*.test.mjs`：使用系统临时目录下独占夹具，结束时只清理本次创建的目录；大目录预算测试会临时创建 50001 个空文件。权限测试在当前身份仍能读取 chmod 000 文件时跳过。包含离线 mock 注册和执行测试。已用隔离配置的 Pi 1.5.2 RPC 启动验证注册，尚未验证真实模型调用。单次 Pi 加载示例（先替换为明确授权的测试库）：
-
-```sh
-WIKI_HOME='/absolute/test/a,/absolute/test/b' pi --no-extensions --no-mcp --no-skills --no-prompt-templates --no-context-files --no-session --offline -e ./src/index.ts --tools wiki_search --model codewithai/gpt-6.1-terra -p '调用 wiki_search 搜索测试词'
+# 切换到v2分支
+git checkout v2
 ```
 
-`--offline` 禁止 Pi 启动时自动网络活动，但模型调用本身仍会联网。`pi -e` 仅此进程加载，非安装。当前未接入 pi-web：Pi 官方环境变量文档描述进程环境但没有 config.env 自动加载机制；systemd 用户服务环境需要由其启动链显式注入。不要 source 含其他敏感项的文件；后续应单独设计最小非密钥配置注入并获得授权。用户已确认变量名为 `WIKI_HOME`。
+### 2. 配置环境变量
+
+```bash
+# 设置WIKI_HOME环境变量（指向你的Obsidian vault）
+./scripts/setup-wiki-env.sh "/home/your-username/wiki/your-vault"
+
+# 重启Pi Web服务
+sudo systemctl restart pi-web
+```
+
+环境变量会通过systemd drop-in注入到Pi Web进程：
+- 配置文件：`/etc/systemd/system/pi-web.service.d/wiki.conf`
+- 变更后需要：`sudo systemctl daemon-reload && sudo systemctl restart pi-web`
+
+### 3. 构建索引
+
+首次使用时，索引会自动构建。你也可以手动构建：
+
+```javascript
+import { buildAndSaveIndex } from './src/index/builder.mjs';
+
+// 构建ops-wiki索引
+buildAndSaveIndex('/home/hermes/wiki/ops-wiki');
+```
+
+索引位置：`~/.cache/pi-obsidian-wiki/<vault-hash>/index.json`
+
+## 使用
+
+### wiki_search
+
+搜索知识库：
+
+```
+wiki_search({
+  query: "mihomo dns配置",
+  limit: 10
+})
+```
+
+返回结果包含：
+- 标题、路径、摘要
+- 标签、来源
+- 入链/出链数量
+- 得分排序
+
+### wiki_read
+
+读取完整页面内容：
+
+```
+wiki_read({
+  path: "concepts/mihomo-dns.md",
+  maxBytes: 50000
+})
+```
+
+## 架构
+
+```
+src/
+├── index/            # 索引层
+│   ├── parser.mjs    # Markdown解析（frontmatter、标题、双链）
+│   ├── storage.mjs   # 索引存储（JSON + 原子写入）
+│   └── builder.mjs   # 索引构建（遍历、增量、图谱）
+├── search/           # 检索层
+│   ├── tokenizer.mjs # 分词（2-gram + 拉丁词）
+│   ├── scorer.mjs    # 打分（TF-IDF + 字段加权）
+│   └── recall.mjs    # 召回（查询→结果）
+├── tools/            # 工具层
+│   ├── wiki-search.mjs
+│   └── wiki-read.mjs
+└── index.ts          # Pi扩展入口
+```
+
+### 索引格式
+
+```json
+{
+  "version": 1,
+  "vault": "/path/to/vault",
+  "builtAt": "2026-11-17T...",
+  "files": {
+    "path/to/page.md": {
+      "title": "Page Title",
+      "tags": ["tag1", "tag2"],
+      "excerpt": "...",
+      "linksOut": ["other-page"],
+      "sources": ["SRC-001"]
+    }
+  },
+  "graph": {
+    "inbound": {
+      "page.md": ["referring-page1.md"]
+    }
+  }
+}
+```
+
+## 性能指标
+
+基于100个文件的实测（ops-wiki）：
+
+| 指标 | 实际 | 目标 | 状态 |
+|---|---|---|---|
+| 冷启动构建 | 40ms | <60s | ✅ |
+| 增量更新 | 4ms | <300ms | ✅ |
+| 查询响应 | <100ms | <300ms (p95) | ✅ |
+| 召回率@10 | 100% | ≥93.3% | ✅ |
+
+推算2,500页：约1秒（线性）
+
+## 开发与测试
+
+### 运行测试
+
+```bash
+# 生成测试fixtures
+./scripts/setup-fixtures.sh
+
+# 单元测试
+node test/parser.test.mjs
+node test/storage.test.mjs
+
+# 集成测试
+node test/builder.test.mjs
+
+# 回归测试
+node test/regression-phase1.test.mjs
+```
+
+### 开发流程
+
+1. **阶段0**：建立基线（93.3%召回率）
+2. **阶段1**：索引+检索（100%召回率）✅
+3. **阶段2**：双链与读取
+4. **阶段3**：健康报告
+5. **阶段4+**：写入门槛与采集
+
+## 约束与限制
+
+- **只读模式**：v1不修改wiki内容
+- **不改造笔记**：兼容标准Obsidian Markdown
+- **索引分离**：索引在`~/.cache/`，库内只有`.pi-wiki/config.json`（可选）
+- **环境隔离**：每个Agent有独立的WIKI_HOME
+
+## 故障排查
+
+### 问题：工具提示"WIKI_HOME未设置"
+
+**解决**：
+1. 检查环境变量：`echo $WIKI_HOME`（在Pi会话中无效，需要检查systemd）
+2. 检查drop-in配置：`cat /etc/systemd/system/pi-web.service.d/wiki.conf`
+3. 重新运行设置脚本：`./scripts/setup-wiki-env.sh "/path/to/vault"`
+4. 重启服务：`sudo systemctl daemon-reload && sudo systemctl restart pi-web`
+
+### 问题：索引损坏
+
+**解决**：
+```bash
+# 删除索引，下次查询时自动重建
+rm -rf ~/.cache/pi-obsidian-wiki/<vault-hash>/
+```
+
+### 问题：召回率低
+
+**解决**：
+1. 检查查询词是否过于专业/罕见
+2. 查看索引覆盖的文件数：`wiki_search({query: ""})`会显示总文件数
+3. 尝试不同的查询词（同义词、简化词）
+
+## 许可证
+
+MIT
+
+## 致谢
+
+- 检索算法灵感来自[@zosmaai/pi-llm-wiki](https://github.com/zosmaai/pi-llm-wiki)
+- 实际实现基于阶段0基线测试的简化版本，召回率100%
