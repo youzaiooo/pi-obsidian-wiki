@@ -87,6 +87,7 @@ describe("config-loader", () => {
 
       // Write complete config
       const userConfig: WikiConfig = {
+        personalVault: false,
         version: "1.0",
         recall: {
           enabled: false,
@@ -104,12 +105,14 @@ describe("config-loader", () => {
           minCosine: 0.3,
           embedder: "openai:text-embedding-3-small",
         },
+        ingestion: structuredClone(DEFAULT_CONFIG.ingestion),
       };
       writeFileSync(vault.configPath, JSON.stringify(userConfig), "utf-8");
 
       const config = loadConfig(vault);
 
-      assert.deepStrictEqual(config, userConfig);
+      assert.deepStrictEqual(config, { ...userConfig, index: { ...userConfig.index, excludePaths: ["raw", ".trash"] } });
+      assert.deepStrictEqual(config.ingestion, DEFAULT_CONFIG.ingestion);
     });
 
     it("should return default config when JSON parsing fails", () => {
@@ -339,6 +342,19 @@ describe("config-loader", () => {
       };
       const errors = validateConfig(config);
       assert.strictEqual(errors.some((e) => e.includes("semantic.minCosine")), true);
+    });
+
+    it("should reject non-finite fusion settings", () => {
+      const semantic = { ...DEFAULT_CONFIG.semantic, weight: NaN, minCosine: Infinity };
+      const errors = validateConfig({ ...DEFAULT_CONFIG, semantic });
+      for (const key of ["weight", "minCosine"]) {
+        assert.ok(errors.some(error => error.startsWith(`semantic.${key} `)));
+      }
+    });
+
+    it("should keep lexical configuration usable with an unsupported embedder name", () => {
+      const semantic = { ...DEFAULT_CONFIG.semantic, embedder: "unconfigured:model" };
+      assert.deepStrictEqual(validateConfig({ ...DEFAULT_CONFIG, semantic }), []);
     });
 
     it("should detect multiple errors", () => {

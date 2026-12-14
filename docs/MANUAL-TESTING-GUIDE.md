@@ -1,6 +1,6 @@
 # 手动测试指南
 
-本文档指导在实际Pi环境中测试pi-obsidian-wiki扩展的核心功能。
+> **历史手册：以下步骤仅适用于 Pi 1.5.2 时代，不要照旧路径安装或操作。** Pi 1.6.0 的加载方式、索引位置和自动化验证命令见 [README](../README.md)，已复验的行为见 [Phase 1 验收记录](STAGE-1-ACCEPTANCE.md#pi-160-复验)。下列 `~/.pi/extensions` 安装步骤和 `.pi-wiki/index.json` 索引路径均已过时；不要按这些步骤安装扩展、查找或删除索引。
 
 ---
 
@@ -51,7 +51,7 @@ It's about something completely different.
 EOF
 ```
 
-### 2. 安装扩展到Pi
+### 2. 安装扩展到Pi（Pi 1.5.2 历史步骤；勿照做）
 
 ```bash
 # 方法1：符号链接（推荐）
@@ -309,7 +309,9 @@ Another test page with similar content for **testing** purposes...
 
 ---
 
-### 场景6：优雅降级
+### 场景6：优雅降级（Pi 1.5.2 历史步骤；勿操作当前库内索引）
+
+> **旧路径警告**：本节的 `.pi-wiki/index.json` 删除操作只适用于 Pi 1.5.2 历史布局。当前索引位于 agent 私有目录；不要在真实 Vault 中执行此旧命令，当前验证流程见 [README](../README.md#索引缓存)。
 
 **目的**：验证failure不阻止对话
 
@@ -392,6 +394,8 @@ pi --verbose
 - 确保src/index.ts是正确的v3版本
 
 ### 问题2：Auto-recall不工作
+
+> **历史路径警告**：本节 `ls/rm .pi-wiki/index.json` 仅对应旧版索引路径；当前索引位于 agent 私有目录，详见 [README 索引缓存](../README.md#索引缓存)。不要删除库内路径来排障。
 
 **症状**：没有Wiki Recall出现
 

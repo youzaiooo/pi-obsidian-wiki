@@ -169,6 +169,8 @@ export function extractPlainText(content, bodyStart = 0) {
  * @returns {object}
  */
 export function parseMarkdown(content, filePath = '') {
+  // Normalize for indexing only. wiki_read returns the original Markdown.
+  content = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   // 解析frontmatter
   const fmResult = parseFrontmatter(content);
   const frontmatter = fmResult?.frontmatter || {};
@@ -185,7 +187,7 @@ export function parseMarkdown(content, filePath = '') {
   const excerpt = plainText.slice(0, 240);
   
   // 提取title（优先级：frontmatter.title > 第一个标题 > 文件名）
-  let title = frontmatter.title || '';
+  let title = typeof frontmatter.title === 'string' && frontmatter.title.trim() ? frontmatter.title : '';
   if (!title && headings.length > 0) {
     title = headings[0].text;
   }

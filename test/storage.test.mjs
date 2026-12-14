@@ -8,18 +8,25 @@ import path from 'path';
 import os from 'os';
 import {
   getVaultHash,
-  getIndexPath,
-  writeIndex,
-  readIndex,
+  getIndexPath as storePath,
+  writeIndex as storeWrite,
+  readIndex as storeRead,
   validateIndex,
-  loadIndex,
-  deleteIndex,
+  loadIndex as storeLoad,
+  deleteIndex as storeDelete,
   createEmptyIndex
 } from '../src/index/storage.mjs';
 
 // 测试用临时vault路径
-const TEST_VAULT = path.join(os.tmpdir(), 'test-vault-' + Date.now());
-const CACHE_BASE_DIR = path.join(os.homedir(), '.cache', 'pi-obsidian-wiki');
+const WORK_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-wiki-storage-'));
+process.on('exit', () => fs.rmSync(WORK_DIR, { recursive: true, force: true }));
+const TEST_VAULT = path.join(WORK_DIR, 'vault');
+const CACHE_BASE_DIR = path.join(WORK_DIR, 'cache');
+const getIndexPath = vault => storePath(vault, CACHE_BASE_DIR);
+const writeIndex = (vault, index) => storeWrite(vault, index, CACHE_BASE_DIR);
+const readIndex = vault => storeRead(vault, CACHE_BASE_DIR);
+const loadIndex = vault => storeLoad(vault, CACHE_BASE_DIR);
+const deleteIndex = vault => storeDelete(vault, CACHE_BASE_DIR);
 
 // 运行测试
 function runTests() {
@@ -65,7 +72,7 @@ function runTests() {
   // Test 3: getIndexPath
   try {
     const indexPath = getIndexPath(TEST_VAULT);
-    assert(indexPath.includes('.cache/pi-obsidian-wiki'), 'Index path should be in cache dir');
+    assert(indexPath.startsWith(CACHE_BASE_DIR + path.sep), 'Index path should be in cache dir');
     assert(indexPath.endsWith('index.json'), 'Index path should end with index.json');
     console.log('✓ Test 3: getIndexPath');
     passed++;
@@ -77,7 +84,7 @@ function runTests() {
   // Test 4: createEmptyIndex
   try {
     const emptyIndex = createEmptyIndex(TEST_VAULT);
-    assert.strictEqual(emptyIndex.version, 1);
+    assert.strictEqual(emptyIndex.version, 3);
     assert.strictEqual(typeof emptyIndex.vault, 'string');
     assert.strictEqual(typeof emptyIndex.vaultHash, 'string');
     assert.strictEqual(typeof emptyIndex.builtAt, 'string');
@@ -180,7 +187,7 @@ function runTests() {
     const result = loadIndex(TEST_VAULT);
     assert.strictEqual(result.valid, true);
     assert(result.index !== null);
-    assert.strictEqual(result.index.version, 1);
+    assert.strictEqual(result.index.version, 3);
     
     console.log('✓ Test 10: loadIndex - 完整流程');
     passed++;

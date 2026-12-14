@@ -2,7 +2,7 @@
  * Vault detection - automatically find .pi-wiki directory from current working directory
  */
 
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   CONFIG_FILE_NAME,
@@ -48,7 +48,7 @@ export function detectVault(
   while (current !== root) {
     const piWikiPath = join(current, PI_WIKI_DIR);
 
-    if (existsSync(piWikiPath)) {
+    if (isVault(current)) {
       const result: VaultInfo = {
         root: current,
         dotWiki: piWikiPath,
@@ -100,7 +100,7 @@ export function clearVaultCache(): void {
  * @returns true if path contains .pi-wiki directory
  */
 export function isVault(path: string): boolean {
-  return existsSync(join(path, PI_WIKI_DIR));
+  return lstatSync(join(path, PI_WIKI_DIR), { throwIfNoEntry: false })?.isDirectory() ?? false;
 }
 
 /**

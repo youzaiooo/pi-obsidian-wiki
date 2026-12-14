@@ -9,3 +9,4 @@ dist/
 # 阶段0测试产物
 test/fixtures/
 test/*-results.json
+.test-work/

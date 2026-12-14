@@ -5,6 +5,8 @@
  */
 import fs from 'fs';
 import path from 'path';
+import os from 'node:os';
+import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'url';
 import { buildAndSaveIndex } from '../src/index/builder.mjs';
 import { loadIndex } from '../src/index/storage.mjs';
@@ -18,6 +20,8 @@ const QUERIES_FILE = path.join(__dirname, 'regression-queries.json');
 
 const BASELINE_RECALL = 0.933; // 阶段0基线
 const TOP_K = 10;
+const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-wiki-regression-'));
+process.on('exit', () => fs.rmSync(cacheDir, { recursive: true, force: true }));
 
 // 运行测试
 async function runRegressionTest() {
@@ -27,7 +31,7 @@ async function runRegressionTest() {
   console.log();
   
   // 1. 检查fixtures
-  if (!fs.existsSync(OPS_WIKI_PATH)) {
+  if (!fs.existsSync(OPS_WIKI_PATH) || !fs.existsSync(SEKHMET_WIKI_PATH)) {
     console.error('错误：fixtures不存在，请运行 ./scripts/setup-fixtures.sh');
     process.exit(1);
   }
@@ -35,24 +39,27 @@ async function runRegressionTest() {
   // 2. 构建或加载索引
   console.log('准备索引...');
   
-  const opsLoadResult = loadIndex(OPS_WIKI_PATH);
+  const coldStart = performance.now();
+  const opsLoadResult = loadIndex(OPS_WIKI_PATH, cacheDir);
   if (!opsLoadResult.valid) {
     console.log('构建ops-wiki索引...');
-    buildAndSaveIndex(OPS_WIKI_PATH);
+    buildAndSaveIndex(OPS_WIKI_PATH, { cacheDir });
   } else {
     console.log('✓ ops-wiki索引已存在');
   }
   
-  const sekhmetLoadResult = loadIndex(SEKHMET_WIKI_PATH);
+  const sekhmetLoadResult = loadIndex(SEKHMET_WIKI_PATH, cacheDir);
   if (!sekhmetLoadResult.valid) {
     console.log('构建sekhmet-wiki索引...');
-    buildAndSaveIndex(SEKHMET_WIKI_PATH);
+    buildAndSaveIndex(SEKHMET_WIKI_PATH, { cacheDir });
   } else {
     console.log('✓ sekhmet-wiki索引已存在');
   }
   
   console.log();
   
+  const coldBuildMs = performance.now() - coldStart;
+
   // 3. 加载回归查询集
   const queriesData = JSON.parse(fs.readFileSync(QUERIES_FILE, 'utf-8'));
   const queries = queriesData.queries;
@@ -64,8 +71,10 @@ async function runRegressionTest() {
   const results = [];
   let totalHits = 0;
   let totalQueries = 0;
-  
+  const queryTimes = [];
+
   for (const query of queries) {
+    const start = performance.now();
     // 确定在哪个库中搜索
     const isOpsQuery = query.expectedPages.some(p => p.startsWith('ops-wiki/'));
     const isSekhmetQuery = query.expectedPages.some(p => p.startsWith('sekhmet-wiki/'));
@@ -75,7 +84,7 @@ async function runRegressionTest() {
     // 搜索ops-wiki
     if (isOpsQuery || (!isOpsQuery && !isSekhmetQuery)) {
       try {
-        const opsResult = await search(OPS_WIKI_PATH, query.query, { limit: TOP_K });
+        const opsResult = await search(OPS_WIKI_PATH, query.query, { limit: TOP_K, cacheDir });
         searchResults = searchResults.concat(
           opsResult.results.map(r => ({ ...r, vault: 'ops-wiki' }))
         );
@@ -87,7 +96,7 @@ async function runRegressionTest() {
     // 搜索sekhmet-wiki
     if (isSekhmetQuery) {
       try {
-        const sekhmetResult = await search(SEKHMET_WIKI_PATH, query.query, { limit: TOP_K });
+        const sekhmetResult = await search(SEKHMET_WIKI_PATH, query.query, { limit: TOP_K, cacheDir });
         searchResults = searchResults.concat(
           sekhmetResult.results.map(r => ({ ...r, vault: 'sekhmet-wiki' }))
         );
@@ -121,7 +130,8 @@ async function runRegressionTest() {
       totalHits++;
     }
     totalQueries++;
-    
+    queryTimes.push(performance.now() - start);
+
     results.push({
       query: query.query,
       id: query.id,
@@ -135,6 +145,8 @@ async function runRegressionTest() {
   
   // 5. 生成报告
   const recallAt10 = totalHits / totalQueries;
+  queryTimes.sort((a, b) => a - b);
+  const queryP95Ms = queryTimes[Math.ceil(queryTimes.length * 0.95) - 1];
   
   console.log('='.repeat(60));
   console.log('回归测试结果');
@@ -144,6 +156,7 @@ async function runRegressionTest() {
   console.log(`命中查询数: ${totalHits}`);
   console.log(`召回率@10: ${(recallAt10 * 100).toFixed(1)}%`);
   console.log(`阶段0基线: ${(BASELINE_RECALL * 100).toFixed(1)}%`);
+  console.log(`两库冷建索引 ${coldBuildMs.toFixed(1)} ms，查询 p95 ${queryP95Ms.toFixed(1)} ms`);
   console.log();
   
   if (recallAt10 >= BASELINE_RECALL) {
@@ -184,6 +197,8 @@ async function runRegressionTest() {
       totalQueries,
       totalHits,
       recallAt10,
+      coldBuildMs,
+      queryP95Ms,
       baseline: BASELINE_RECALL,
       passed: recallAt10 >= BASELINE_RECALL
     },

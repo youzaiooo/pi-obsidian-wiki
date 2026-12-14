@@ -1,303 +1,230 @@
-/**
- * 索引构建器：遍历vault、增量更新、构建图谱
- */
-import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { setImmediate as yieldImmediate } from 'node:timers/promises';
 import { parseMarkdown } from './parser.mjs';
 import { loadIndex, createEmptyIndex, writeIndex } from './storage.mjs';
+import { belongsToNestedVault, isNestedVaultRoot, normalizeVaultPath, pageIsExcluded, readVaultFile, sameFile } from '../vault-files.mjs';
 
-// 默认排除的目录和文件模式
-const DEFAULT_EXCLUDES = [
-  /^\./,           // 以.开头的目录
-  /^raw$/,         // raw目录
-  /^@eaDir$/,      // 群晖的索引目录
-  /^#recycle$/,    // 回收站
-  /^node_modules$/
-];
+const MAX_NOTE_BYTES = 4 * 1024 * 1024;
+const DIAGNOSTIC_DIRECTORY_BATCH = 32;
+const MAX_REINDEX_PAGES = 5000;
+const MAX_REINDEX_DIRECTORIES = 20000;
+const MAX_REINDEX_ENTRIES = 100000;
+const MAX_REINDEX_BYTES = 64 * 1024 * 1024;
 
-/**
- * 检查路径是否应该被排除
- * @param {string} name - 文件或目录名
- * @param {Array<RegExp>} excludes - 排除规则
- * @returns {boolean}
- */
-function shouldExclude(name, excludes = DEFAULT_EXCLUDES) {
-  return excludes.some(pattern => pattern.test(name));
+function* streamDirectory(dir) {
+  const open = fs.opendirSync(dir, { bufferSize: DIAGNOSTIC_DIRECTORY_BATCH });
+  try {
+    for (let entry; (entry = open.readSync()) !== null;) yield entry;
+  } finally {
+    open.closeSync();
+  }
 }
 
-/**
- * 递归遍历vault目录，收集所有.md文件
- * @param {string} vaultPath - vault根目录
- * @param {string} currentDir - 当前遍历的目录（相对路径）
- * @param {Array} results - 累积结果
- * @returns {Array<{relativePath: string, stat: fs.Stats}>}
- */
-function walkVault(vaultPath, currentDir = '', results = []) {
-  const fullPath = path.join(vaultPath, currentDir);
-  
-  try {
-    const entries = fs.readdirSync(fullPath, { withFileTypes: true });
-    
-    for (const entry of entries) {
-      const entryName = entry.name;
-      const relativePath = currentDir ? path.join(currentDir, entryName) : entryName;
-      const entryFullPath = path.join(vaultPath, relativePath);
-      
+function checkWalkDirectory(root, relativeDir, dir, diagnostics, resumed = false) {
+  if (fs.realpathSync(dir) !== dir) throw new Error('库目录在扫描时发生变化');
+  if (!diagnostics || !relativeDir) return false;
+  const scopeChanged = () => Object.assign(new Error('Wiki lint 扫描期间库范围发生变化'), { code: 'SCOPE_CHANGED' });
+  if (belongsToNestedVault(root, relativeDir)) throw scopeChanged();
+  const nested = isNestedVaultRoot(dir);
+  if (resumed && nested) throw scopeChanged();
+  return nested;
+}
+
+/** Diagnostic scans stream bounded batches and prune independent Vaults. Lexical scans do not. */
+export function* walkVaultMarkdown(root, excludePaths, signal, maxEntries = undefined, pruneNested = true) {
+  const diagnostics = maxEntries !== undefined;
+  const pending = [''];
+  let entries = 0;
+  while (pending.length) {
+    signal?.throwIfAborted();
+    const relativeDir = pending.pop();
+    const dir = path.join(root, relativeDir);
+    if (checkWalkDirectory(root, relativeDir, dir, diagnostics && pruneNested)) {
+      yield { kind: 'nested', path: relativeDir };
+      continue;
+    }
+    const children = diagnostics ? streamDirectory(dir) : fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of children) {
+      if (diagnostics) {
+        if (++entries > maxEntries) throw Object.assign(new Error('超过 Wiki lint 目录条目上限'), { code: 'SCAN_LIMIT' });
+        if (entries % DIAGNOSTIC_DIRECTORY_BATCH === 0) {
+          yield { kind: 'checkpoint' };
+          signal?.throwIfAborted();
+          // The caller yielded to the event loop with this directory still open.
+          checkWalkDirectory(root, relativeDir, dir, diagnostics && pruneNested, true);
+        }
+      }
+      const relativePath = relativeDir ? relativeDir + '/' + entry.name : entry.name;
+      if (pageIsExcluded(relativePath, excludePaths)) continue;
       if (entry.isDirectory()) {
-        // 检查是否应该排除
-        if (!shouldExclude(entryName)) {
-          walkVault(vaultPath, relativePath, results);
-        }
-      } else if (entry.isFile() && entryName.endsWith('.md')) {
-        // 只收集.md文件
-        try {
-          const stat = fs.statSync(entryFullPath);
-          results.push({
-            relativePath,
-            stat
-          });
-        } catch (error) {
-          console.warn(`Failed to stat ${relativePath}: ${error.message}`);
-        }
+        normalizeVaultPath(relativePath);
+        pending.push(relativePath);
+        if (diagnostics) yield { kind: 'directory', path: relativePath };
+      } else if (entry.isFile() && relativePath.endsWith('.md')) {
+        normalizeVaultPath(relativePath);
+        const stat = fs.lstatSync(path.join(root, relativePath));
+        if (stat.isFile() && stat.nlink === 1) yield { kind: 'page', path: relativePath, stat };
       }
     }
-  } catch (error) {
-    console.error(`Failed to read directory ${fullPath}: ${error.message}`);
-  }
-  
-  return results;
-}
-
-/**
- * 计算文件的SHA256哈希
- * @param {string} filePath - 文件路径
- * @returns {string}
- */
-function computeFileHash(filePath) {
-  try {
-    const content = fs.readFileSync(filePath);
-    return 'sha256:' + crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
-  } catch (error) {
-    return 'error:' + error.message;
   }
 }
 
-/**
- * 检查文件是否需要重新解析
- * @param {string} relativePath - 相对路径
- * @param {fs.Stats} stat - 文件状态
- * @param {object} existingIndex - 现有索引
- * @returns {boolean}
- */
-function needsUpdate(relativePath, stat, existingIndex) {
-  if (!existingIndex || !existingIndex.files) {
-    return true;
-  }
-  
-  const existing = existingIndex.files[relativePath];
-  if (!existing) {
-    return true; // 新文件
-  }
-  
-  // 比较mtime和size
-  if (existing.mtimeMs !== stat.mtimeMs || existing.size !== stat.size) {
-    return true;
-  }
-  
-  return false;
+function walkVault(root, excludePaths, signal) {
+  const files = new Map();
+  for (const entry of walkVaultMarkdown(root, excludePaths, signal)) files.set(entry.path, entry.stat);
+  return files;
 }
 
-/**
- * 解析单个文件并生成索引条目
- * @param {string} vaultPath - vault根目录
- * @param {string} relativePath - 文件相对路径
- * @param {fs.Stats} stat - 文件状态
- * @returns {object}
- */
-function indexFile(vaultPath, relativePath, stat) {
-  const fullPath = path.join(vaultPath, relativePath);
-  
-  try {
-    const content = fs.readFileSync(fullPath, 'utf-8');
-    const parsed = parseMarkdown(content, relativePath);
-    const fileHash = computeFileHash(fullPath);
-    
-    // 提取双链的目标页面（只保留页面名，不含扩展名）
-    const linksOut = parsed.wikiLinks.map(link => {
-      // 移除.md扩展名（如果有）
-      let target = link.target;
-      if (target.endsWith('.md')) {
-        target = target.slice(0, -3);
+async function walkReindexVault(root, excludePaths, signal, onProgress) {
+  const files = new Map();
+  let entries = 0;
+  let directories = 0;
+  let bytes = 0;
+  for (const entry of walkVaultMarkdown(root, excludePaths, signal, MAX_REINDEX_ENTRIES, false)) {
+    if (entry.kind === 'checkpoint') {
+      onProgress?.({ phase: 'scanning', pages: files.size, directories });
+      await yieldImmediate();
+      signal?.throwIfAborted();
+    } else if (entry.kind === 'directory') {
+      if (++directories > MAX_REINDEX_DIRECTORIES) throw Object.assign(new Error('超过 Wiki 重建目录上限'), { code: 'SCAN_LIMIT' });
+    } else if (entry.kind === 'page') {
+      if (files.size >= MAX_REINDEX_PAGES || (bytes += entry.stat.size) > MAX_REINDEX_BYTES) {
+        throw Object.assign(new Error('超过 Wiki 重建页数或字节上限'), { code: 'SCAN_LIMIT' });
       }
-      return target;
-    });
-    
-    // 提取标题文本（不含层级信息）
-    const headings = parsed.headings.map(h => h.text);
-    
-    return {
-      mtimeMs: stat.mtimeMs,
-      size: stat.size,
-      hash: fileHash,
-      title: parsed.title,
-      tags: parsed.tags,
-      aliases: parsed.aliases,
-      headings,
-      linksOut,
-      sources: parsed.sources,
-      excerpt: parsed.excerpt
-    };
-  } catch (error) {
-    console.error(`Failed to index ${relativePath}: ${error.message}`);
-    return {
-      mtimeMs: stat.mtimeMs,
-      size: stat.size,
-      hash: 'error',
-      title: path.basename(relativePath, '.md'),
-      tags: [],
-      aliases: [],
-      headings: [],
-      linksOut: [],
-      sources: [],
-      excerpt: '',
-      error: error.message
-    };
+      files.set(entry.path, entry.stat);
+    } else if (entry.kind === 'nested') {
+      // Lexical index scope intentionally includes nested vaults, matching existing search behavior.
+    }
+    entries++;
   }
+  signal?.throwIfAborted();
+  onProgress?.({ phase: 'scanning', pages: files.size, directories, entries });
+  return files;
 }
 
-/**
- * 构建文件名到路径的映射（用于解析双链）
- * @param {object} files - 文件索引
- * @returns {Map<string, Array<string>>} - 文件名 -> 路径列表
- */
-function buildFileNameMap(files) {
-  const nameMap = new Map();
-  
-  for (const relativePath of Object.keys(files)) {
-    // 提取文件名（不含扩展名）
-    const fileName = path.basename(relativePath, '.md');
-    
-    if (!nameMap.has(fileName)) {
-      nameMap.set(fileName, []);
-    }
-    nameMap.get(fileName).push(relativePath);
-  }
-  
-  return nameMap;
-}
-
-/**
- * 构建双链图谱
- * @param {object} files - 文件索引
- * @returns {object} - graph对象 {inbound: {targetPage: [sourcePage1, ...]}}
- */
-function buildGraph(files) {
-  const graph = {
-    inbound: {}
-  };
-  
-  // 构建文件名映射
-  const nameMap = buildFileNameMap(files);
-  
-  // 遍历所有文件的出链
-  for (const [sourcePath, fileData] of Object.entries(files)) {
-    for (const linkTarget of fileData.linksOut || []) {
-      // 尝试解析链接目标
-      const possiblePaths = nameMap.get(linkTarget) || [];
-      
-      // 如果找到唯一匹配，建立链接
-      if (possiblePaths.length === 1) {
-        const targetPath = possiblePaths[0];
-        
-        if (!graph.inbound[targetPath]) {
-          graph.inbound[targetPath] = [];
-        }
-        
-        if (!graph.inbound[targetPath].includes(sourcePath)) {
-          graph.inbound[targetPath].push(sourcePath);
-        }
-      }
-      // 如果有多个匹配或没有匹配，暂时忽略（可以在health check中报告）
-    }
-  }
-  
-  return graph;
-}
-
-/**
- * 构建或更新索引
- * @param {string} vaultPath - vault路径
- * @param {object} options - 选项
- *   - forceRebuild: boolean - 强制全量重建
- *   - onProgress: function(current, total, file) - 进度回调
- * @returns {object} - 索引数据
- */
-export function buildIndex(vaultPath, options = {}) {
-  const { forceRebuild = false, onProgress } = options;
-  
-  // 加载现有索引
-  let existingIndex = null;
-  if (!forceRebuild) {
-    const loadResult = loadIndex(vaultPath);
-    if (loadResult.valid) {
-      existingIndex = loadResult.index;
-    }
-  }
-  
-  // 创建新索引
-  const newIndex = createEmptyIndex(vaultPath);
-  
-  // 遍历vault，收集所有.md文件
-  const allFiles = walkVault(vaultPath);
-  const totalFiles = allFiles.length;
-  
-  console.log(`Found ${totalFiles} markdown files in ${vaultPath}`);
-  
-  // 处理每个文件
-  let processed = 0;
-  let updated = 0;
-  let reused = 0;
-  
-  for (const { relativePath, stat } of allFiles) {
-    processed++;
-    
-    // 进度回调
-    if (onProgress) {
-      onProgress(processed, totalFiles, relativePath);
-    }
-    
-    // 检查是否需要更新
-    if (!forceRebuild && !needsUpdate(relativePath, stat, existingIndex)) {
-      // 复用现有条目
-      newIndex.files[relativePath] = existingIndex.files[relativePath];
-      reused++;
+/** Explicit maintenance rebuild. The prior snapshot remains readable until atomic publication. */
+export async function reindexIndex(vaultPath, options = {}) {
+  const { cacheDir, excludePaths = [], force = false, signal, onProgress } = options;
+  signal?.throwIfAborted();
+  const { index: previous, valid: previousValid } = loadIndex(vaultPath, cacheDir);
+  const root = fs.realpathSync(vaultPath);
+  const files = await walkReindexVault(root, excludePaths, signal, onProgress);
+  const index = createEmptyIndex(vaultPath);
+  const counts = { added: 0, updated: 0, reused: 0, removed: 0 };
+  const priorFiles = previous?.files ?? {};
+  counts.removed = Object.keys(priorFiles).filter(name => !files.has(name)).length;
+  let completed = 0;
+  const sorted = [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  for (const [relativePath, stat] of sorted) {
+    signal?.throwIfAborted();
+    const cached = previous?.files[relativePath];
+    const reusable = !force && cached && sameFile(cached, stat);
+    if (reusable) {
+      index.files[relativePath] = cached;
+      counts.reused++;
     } else {
-      // 重新解析
-      newIndex.files[relativePath] = indexFile(vaultPath, relativePath, stat);
-      updated++;
+      index.files[relativePath] = indexFile(root, relativePath, stat);
+      if (!cached || !previousValid) counts.added++;
+      else counts.updated++;
+    }
+    completed++;
+    onProgress?.({ phase: 'indexing', completed, total: files.size, path: relativePath, ...counts });
+    if (completed % 32 === 0) {
+      await yieldImmediate();
+      signal?.throwIfAborted();
     }
   }
-  
-  // 构建图谱
-  newIndex.graph = buildGraph(newIndex.files);
-  
-  // 更新构建时间
-  newIndex.builtAt = new Date().toISOString();
-  
-  console.log(`Index built: ${updated} updated, ${reused} reused, ${totalFiles} total`);
-  
-  return newIndex;
+  index.graph = buildGraph(index.files);
+  signal?.throwIfAborted();
+  onProgress?.({ phase: 'publishing', completed: files.size, total: files.size, ...counts });
+  writeIndex(vaultPath, index, cacheDir);
+  return { index, counts, full: force || !previousValid };
 }
 
-/**
- * 构建索引并写入存储
- * @param {string} vaultPath - vault路径
- * @param {object} options - 选项
- * @returns {object} - 索引数据
- */
+export function readIndexMarkdown(root, relativePath, stat) {
+  const result = readVaultFile(root, relativePath, MAX_NOTE_BYTES, stat);
+  if (result.truncated) throw Object.assign(new Error('页面超过 4 MiB 索引上限: ' + relativePath), { code: 'NOTE_TOO_LARGE' });
+  return result;
+}
+
+function indexFile(root, relativePath, stat) {
+  const { content, data } = readIndexMarkdown(root, relativePath, stat);
+  const parsed = parseMarkdown(content, relativePath);
+  return {
+    dev: stat.dev, ino: stat.ino, ctimeMs: stat.ctimeMs, mtimeMs: stat.mtimeMs, size: stat.size,
+    hash: 'sha256:' + crypto.createHash('sha256').update(data).digest('hex').slice(0, 16),
+    title: parsed.title,
+    tags: parsed.tags,
+    aliases: parsed.aliases,
+    headings: parsed.headings.map(heading => heading.text),
+    linksOut: parsed.wikiLinks.map(link => link.target.replace(/\.md$/, '')),
+    sources: parsed.sources,
+    excerpt: parsed.excerpt,
+  };
+}
+
+function buildGraph(files) {
+  const nameMap = new Map();
+  const inbound = {};
+  for (const relativePath of Object.keys(files)) {
+    const name = path.posix.basename(relativePath, '.md');
+    const paths = nameMap.get(name) ?? [];
+    paths.push(relativePath);
+    nameMap.set(name, paths);
+  }
+  for (const [sourcePath, file] of Object.entries(files)) {
+    for (const target of new Set(file.linksOut)) {
+      const exact = target.includes('/') && Object.hasOwn(files, `${target}.md`) ? `${target}.md` : undefined;
+      const matches = exact ? [exact] : nameMap.get(target);
+      if (matches?.length === 1) (inbound[matches[0]] ??= []).push(sourcePath);
+    }
+  }
+  return { inbound };
+}
+
+function assembleIndex(vaultPath, root, files, previous, { onProgress, signal }) {
+  const index = createEmptyIndex(vaultPath);
+  let processed = 0;
+  for (const [relativePath, stat] of [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    signal?.throwIfAborted();
+    onProgress?.(++processed, files.size, relativePath);
+    const cached = previous?.files[relativePath];
+    index.files[relativePath] = cached && sameFile(cached, stat) ? cached : indexFile(root, relativePath, stat);
+  }
+  index.graph = buildGraph(index.files);
+  return index;
+}
+
+export function buildIndex(vaultPath, options = {}) {
+  const root = fs.realpathSync(vaultPath);
+  const previous = options.forceRebuild ? null : loadIndex(vaultPath, options.cacheDir).index;
+  const files = walkVault(root, options.excludePaths ?? [], options.signal);
+  return assembleIndex(vaultPath, root, files, previous, options);
+}
+
 export function buildAndSaveIndex(vaultPath, options = {}) {
   const index = buildIndex(vaultPath, options);
-  writeIndex(vaultPath, index);
+  options.signal?.throwIfAborted();
+  writeIndex(vaultPath, index, options.cacheDir);
+  return index;
+}
+
+/** Both explicit search and auto-recall consume this same snapshot. */
+export function loadOrRefreshIndex(vaultPath, options = {}) {
+  const { cacheDir, excludePaths = [], autoRebuild = true, signal } = options;
+  signal?.throwIfAborted();
+  const { index: previous } = loadIndex(vaultPath, cacheDir);
+  const root = fs.realpathSync(vaultPath);
+  const files = walkVault(root, excludePaths, signal);
+  if (previous && files.size === Object.keys(previous.files).length &&
+      [...files].every(([name, stat]) => previous.files[name] && sameFile(previous.files[name], stat))) {
+    return previous;
+  }
+  if (!autoRebuild) throw new Error('索引缺失、损坏或过期，且 index.autoRebuild 已关闭');
+  const index = assembleIndex(vaultPath, root, files, previous, options);
+  signal?.throwIfAborted();
+  writeIndex(vaultPath, index, cacheDir);
   return index;
 }

@@ -50,14 +50,33 @@ export interface SemanticConfig {
   weight: number;
   /** Minimum cosine similarity threshold */
   minCosine: number;
-  /** Embedder model name (e.g., "openai:text-embedding-3-small") */
+  /** OpenAI-compatible model in the form openai:<model>, or null. */
   embedder: string | null;
 }
 
 /**
  * Complete vault configuration
  */
+export interface IngestionConfig {
+  /** Background synthesis model selected in the trusted project config. Null uses the current session model. */
+  taskModel: { provider: string; id: string } | null;
+  /** Optional BCP-47 synthesis language. */
+  synthesisLanguage: string | null;
+  /** Upstream-compatible, visible model-input cap in UTF-16 code units. */
+  maxChars: number;
+  synthesisMaxTokens: number;
+  synthesisTimeoutMs: number;
+  topicPlacement: Record<string, string>;
+  wikilinkValidation: "off" | "warn" | "strict" | "normalize";
+  customTypes: Record<string, string>;
+}
+
+/**
+ * Complete vault configuration
+ */
 export interface WikiConfig {
+  /** Select the operator-allowlisted personal Vault for this project; grants no path authority. */
+  personalVault: boolean;
   /** Configuration version */
   version: string;
   /** Recall configuration */
@@ -66,6 +85,8 @@ export interface WikiConfig {
   index: IndexConfig;
   /** Semantic search configuration */
   semantic: SemanticConfig;
+  /** Explicit source-ingestion synthesis settings. */
+  ingestion: IngestionConfig;
 }
 
 /**
@@ -99,11 +120,27 @@ export const DEFAULT_SEMANTIC_CONFIG: SemanticConfig = {
 /**
  * Default complete configuration
  */
+export const DEFAULT_INGESTION_CONFIG: IngestionConfig = {
+  taskModel: null,
+  synthesisLanguage: null,
+  maxChars: 24_000,
+  synthesisMaxTokens: 16_384,
+  synthesisTimeoutMs: 120_000,
+  topicPlacement: {},
+  wikilinkValidation: "warn",
+  customTypes: {},
+};
+
+/**
+ * Default complete configuration
+ */
 export const DEFAULT_CONFIG: WikiConfig = {
+  personalVault: false,
   version: "1.0",
   recall: DEFAULT_RECALL_CONFIG,
   index: DEFAULT_INDEX_CONFIG,
   semantic: DEFAULT_SEMANTIC_CONFIG,
+  ingestion: DEFAULT_INGESTION_CONFIG,
 };
 
 /**

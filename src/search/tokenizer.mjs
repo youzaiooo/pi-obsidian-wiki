@@ -1,31 +1,27 @@
 /**
- * 分词器：中文2-gram + 拉丁词整词
- * 复用阶段0 baseline.mjs 的成功经验（召回率93.3%）
+ * Unicode NFKC 规范化，拉丁词按整词匹配，中文按连续的 2/3-gram 匹配。
  */
 
 /**
- * 分词：中文2-gram + 拉丁词整词
+ * 标点和不同文字之间保留边界，按 Unicode 码点拆分汉字。
  * @param {string} text - 输入文本
  * @returns {Array<string>} - 词项列表
  */
 export function tokenize(text) {
-  const normalized = text.toLowerCase()
-    .replace(/[^\u4e00-\u9fa5a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  
+  const normalized = text.normalize('NFKC').toLowerCase();
   const tokens = [];
-  
-  // 拉丁词（连续字母数字）
-  const latinWords = normalized.match(/[a-z0-9]+/g) || [];
-  tokens.push(...latinWords);
-  
-  // 中文2-gram
-  const cjkChars = normalized.replace(/[a-z0-9\s]/g, '');
-  for (let i = 0; i < cjkChars.length - 1; i++) {
-    tokens.push(cjkChars.slice(i, i + 2));
+  for (const [term] of normalized.matchAll(/\p{Script=Han}+|[\p{Script=Latin}\p{Nd}\p{M}]+/gu)) {
+    if (!/^\p{Script=Han}/u.test(term)) {
+      tokens.push(term);
+      continue;
+    }
+    const chars = Array.from(term);
+    if (chars.length === 1) tokens.push(term);
+    for (let i = 0; i + 1 < chars.length; i++) {
+      tokens.push(chars[i] + chars[i + 1]);
+      if (i + 2 < chars.length) tokens.push(chars[i] + chars[i + 1] + chars[i + 2]);
+    }
   }
-  
   return tokens;
 }
 
@@ -35,7 +31,7 @@ export function tokenize(text) {
  * @returns {Object<string, number>} - 词频映射
  */
 export function termFrequency(tokens) {
-  const tf = {};
+  const tf = Object.create(null);
   for (const token of tokens) {
     tf[token] = (tf[token] || 0) + 1;
   }

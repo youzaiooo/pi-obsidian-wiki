@@ -13,7 +13,7 @@ export type {
   IndexConfig,
   SemanticConfig,
   WikiConfig,
-} from "./defaults.js";
+} from "./defaults.ts";
 
 export {
   DEFAULT_CONFIG,
