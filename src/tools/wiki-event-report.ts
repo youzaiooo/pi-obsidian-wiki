@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 
-const operations = ["wiki_search", "wiki_read", "wiki_status", "wiki_lint", "wiki_reindex", "wiki_reindex_embeddings", "wiki_ensure_page"] as const;
+const operations = ["wiki_search", "wiki_read", "wiki_status", "wiki_lint", "wiki_reindex", "wiki_reindex_embeddings", "wiki_ensure_page", "wiki_write"] as const;
 const outcomes = ["success", "error", "cancelled", "skipped"] as const;
 const parameters = Type.Object({
   mode: Type.Enum(["trajectory", "observe", "retro"], { description: "有序轨迹预览、操作/结果计数、Markdown 复盘草稿" }),

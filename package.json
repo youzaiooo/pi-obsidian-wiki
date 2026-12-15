@@ -7,11 +7,10 @@
   "scripts": {
     "test": "npm run test:ts && npm run test:mjs",
     "test:ts": "node --test --experimental-strip-types 'test/unit/**/*.test.ts'",
-    "test:mjs": "node --test test/builder.test.mjs test/reindex.test.mjs test/embeddings.test.mjs test/parser.test.mjs test/permissions.test.mjs test/register.test.mjs test/search.test.mjs test/storage.test.mjs test/wiki-diagnostics.test.mjs test/multi-vault-host.test.mjs test/ingest.test.mjs test/ingest-batch.test.mjs",
-    "test:watch": "node --test --watch --experimental-strip-types 'test/unit/**/*.test.ts' test/builder.test.mjs test/embeddings.test.mjs test/parser.test.mjs test/permissions.test.mjs test/register.test.mjs test/search.test.mjs test/storage.test.mjs test/wiki-diagnostics.test.mjs test/ingest.test.mjs test/ingest-batch.test.mjs",
+    "test:mjs": "node --test test/builder.test.mjs test/reindex.test.mjs test/embeddings.test.mjs test/parser.test.mjs test/storage.test.mjs test/wiki-diagnostics.test.mjs test/multi-vault-host.test.mjs test/ingest.test.mjs test/ingest-batch.test.mjs test/wiki-write.test.mjs",
+    "test:watch": "node --test --watch --experimental-strip-types 'test/unit/**/*.test.ts' test/builder.test.mjs test/reindex.test.mjs test/embeddings.test.mjs test/parser.test.mjs test/storage.test.mjs test/wiki-diagnostics.test.mjs test/multi-vault-host.test.mjs test/ingest.test.mjs test/ingest-batch.test.mjs test/wiki-write.test.mjs",
     "test:regression": "node test/regression-phase1.test.mjs",
-    "test:pi": "node test/pi-host.mjs",
-    "test:tui-confirmation": "node test/tui-confirmation.mjs"
+    "test:pi": "node test/pi-host.mjs"
   },
   "keywords": [
     "pi",

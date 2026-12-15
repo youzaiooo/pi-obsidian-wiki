@@ -2,8 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { normalizeContext, type Api, type Model } from "@earendil-works/pi-ai";
 import { resolve } from "node:path";
 import { Type, type Static, type TSchema } from "typebox";
-import { parseWikiConfig } from "../config/config-loader.ts";
-import { ensureProjectPage } from "../ensure-page.mjs";
+import { writeVaultPage } from "../vault-write.mjs";
 import { createIngestBatch, DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, SYNTHESIS_SCHEMA } from "../ingest-batch.mjs";
 import { wikiIngestForContext } from "../ingest-runtime.ts";
 import { SOURCE_WARNING } from "../ingest.mjs";
@@ -28,7 +27,6 @@ type IngestParams = Static<typeof ingestParameters>;
 type SourceRow = { id: string; bytes: number; offset: number; title?: string };
 type IngestInput = { id: string; text: string; coverage: { start: number; end: number; totalBytes: number }; language: string; signal?: AbortSignal };
 type DraftPage = { path: string; body: string };
-type PageDraft = { id: string; path: string; content: string; sha256: string; base: string | null };
 
 async function interruptible<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   let abort!: () => void;
@@ -88,7 +86,7 @@ async function runModel(resolved: ResolvedModel, input: IngestInput, tokens: num
   return calls[0].arguments;
 }
 
-export function registerWikiIngest(pi: ExtensionAPI, agentDir: string, allowApply: boolean) {
+export function registerWikiIngest(pi: ExtensionAPI, agentDir: string) {
   const service = (ctx: ExtensionContext) => wikiIngestForContext(agentDir, ctx);
   const batch = (ctx: ExtensionContext) => createIngestBatch({ agentDir, getScope: service(ctx).getScope });
   const serviceForScope = (ctx: ExtensionContext) => JSON.stringify(service(ctx).getScope());
@@ -163,38 +161,6 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string, allowAppl
       } catch (error) { return wikiToolError(error); }
     },
   });
-  const proposal = Type.Object({ path: Path, title: Type.String({ minLength: 1, maxLength: 180 }),
-    pageKind: Type.Union([Type.Literal("summary"), Type.Literal("concept"), Type.Literal("entity"), Type.Literal("synthesis")]),
-    claims: Type.Array(Type.Object({ statement: Type.String({ minLength: 1, maxLength: 800 }), sourceId: Id,
-      quote: Type.String({ minLength: 1, maxLength: 800 }), uncertain: Type.Boolean() }, strict), { minItems: 1, maxItems: 12 }),
-    related: Type.Optional(Type.Array(Path, { maxItems: 8 })),
-  }, strict);
-  pi.registerTool({
-    name: "wiki_propose", label: "Wiki Propose", description: "保存或查看带原文摘录的单页整理提案。",
-    parameters: Type.Object({ draft: Type.Union([proposal, Type.Object({ proposalId: Id }, strict)]) }, strict),
-    async execute(_id, { draft }, signal, _update, ctx) {
-      try {
-        const inbox = service(ctx);
-        const page: PageDraft = "proposalId" in draft ? inbox.inspect(draft.proposalId, signal) : await inbox.propose({ ...draft, related: draft.related ?? [] }, signal);
-        return result(`${SOURCE_WARNING}\n\n提案 ${page.id}\n路径 ${page.path}\n${page.base ? "已有页审阅稿，基线 " + page.base : "新建页"}\n正文 SHA-256 ${page.sha256}\n\n${quote(page.content)}`, page);
-      } catch (error) { return wikiToolError(error); }
-    },
-  });
-  if (allowApply) pi.registerTool({
-    name: "wiki_apply_proposal", label: "Wiki Apply Proposal", description: "经独立 grant 和逐次确认，创建已审核的单页提案。",
-    parameters: Type.Object({ proposalId: Id }, strict),
-    async execute(_id, { proposalId }, signal, _update, ctx) {
-      try {
-        const outcome = await service(ctx).apply(proposalId, signal, ctx.hasUI ? async (page: PageDraft) => {
-          const code = `apply ${page.id.slice(0, 16)}`;
-          return (await ctx.ui.input(`确认新建 Wiki 页面。审阅完整提案后输入 ${code}。\n目标 ${page.path}`, undefined, { signal, timeout: 60_000 })) === code;
-        } : undefined);
-        const text = outcome.status === "created" ? "已创建 Markdown 页面。" : outcome.status === "cancelled" ? "应用已取消。" : `提案应用状态 ${outcome.status}。`;
-        return result(text, outcome, !["created", "already-applied"].includes(outcome.status));
-      } catch (error) { return wikiToolError(error); }
-    },
-  });
-
   async function ingest(params: IngestParams, ctx: ExtensionContext, signal?: AbortSignal) {
     const sourceId = params.sourceId ?? params.source_id;
     const batchSize = params.batchSize ?? params.batch_size ?? DEFAULT_BATCH_SIZE;
@@ -376,21 +342,22 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string, allowAppl
       } catch (error) { return wikiToolError(error); }
     },
   });
-  if (allowApply) pi.registerTool({
+  pi.registerTool({
     name: "wiki_commit_ingest", label: "Wiki Commit Ingest", executionMode: "sequential",
-    description: "经精确 ingest-write-grant 和逐页确认后提交已审阅的资料段。已有页面保留原文。",
+    description: "提交已审阅的资料段：新建来源摘要页，并创建或更新实体/概念页。已有页面保留原文，在“来源”章节追加本次摘要与来源链接。",
     parameters: Type.Object({ sourceId: Id, offset: Type.Optional(Offset), revision: Type.Optional(Id), refreshEmbeddings: Type.Optional(Type.Boolean()) }, strict),
     async execute(_id, { sourceId, offset = 0, revision, refreshEmbeddings = false }, signal, update, ctx) {
       try {
-        if (!ctx.hasUI) return result("缺少逐页确认 UI。", { status: "confirmation-required" }, true);
         const scope = service(ctx).getScope();
         const outcome = await batch(ctx).apply(sourceId, offset, (page: DraftPage, draft: { payloadHash: string }, check: () => void) => {
           if (revision && revision !== draft.payloadHash) throw new Error("草稿修订已变化，请重新审阅");
-          update?.(result(`正在确认 ${page.path}`, { path: page.path }));
-          const code = `apply ${draft.payloadHash.slice(0, 12)}`;
-          return ensureProjectPage({ agentDir, getCwd: () => ctx.cwd, isTrusted: () => ctx.isProjectTrusted(), path: page.path, content: page.body,
-            signal, createParents: true, ingestionScope: { ...scope, check }, parseExcludes: content => parseWikiConfig(content).index.excludePaths,
-            confirm: async () => (await ctx.ui.input(`确认发布已审阅的 Wiki 页面。输入 ${code}。\n目标 ${page.path}`, undefined, { signal, timeout: 60_000 })) === code });
+          signal?.throwIfAborted();
+          check();
+          update?.(result(`正在写入 ${page.path}`, { path: page.path }));
+          const written = writeVaultPage({ vaultRoot: scope.vaultRoot, relativePath: page.path, content: page.body,
+            mode: page.mode ?? "create", heading: page.heading, excludePaths: scope.excludePaths });
+          check();
+          return written;
         }, signal);
         const success = ["created", "already-applied"].includes(outcome.status);
         let topics = "disabled";

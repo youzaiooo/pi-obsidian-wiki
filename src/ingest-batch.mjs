@@ -4,8 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { digest, withIngestStore } from './ingest-store.mjs';
 import { escapeMarkdown, openBody, readSource } from './ingest.mjs';
 import { invalidSourceText } from './ingest-extract.mjs';
-import { MAX_PAGE_BYTES } from './ensure-page.mjs';
-import { openVaultFile, pageIsExcluded, readVaultFile, sameFile } from './vault-files.mjs';
+import { MAX_PAGE_BYTES, openVaultFile, pageIsExcluded, readVaultFile, sameFile } from './vault-files.mjs';
 import { parseFrontmatter } from './index/parser.mjs';
 
 export const DEFAULT_BATCH_SIZE = 3;
@@ -120,8 +119,10 @@ function makePages(source, coverage, synthesis, language) {
         if (related.get(file).canonical !== canonical) throw new Error(`不同标题映射到同一页面：${file}`);
         continue;
       }
-      related.set(file, { path: file, canonical, primary: false,
-        body: front(kind, entry.title, id) + `# ${plain(entry.title)}\n\n${prose(entry[field])}\n\n## 来源\n\n- ${wikiLink(summary)}\n` });
+      const link = wikiLink(summary);
+      const updateBody = `- ${link} · ${plain(entry[field])}`;
+      related.set(file, { path: file, canonical, primary: false, updateHeading: '来源', updateBody, updateLink: link,
+        body: front(kind, entry.title, id) + `# ${plain(entry.title)}\n\n${prose(entry[field])}\n\n## 来源\n\n- ${link}\n` });
       sections[kind].push(`- ${wikiLink(file)} · ${plain(entry[field])}`);
     }
   }
@@ -176,6 +177,12 @@ function matchesPage(scope, page) {
     current.check();
     return data.equals(Buffer.from(page.body));
   } finally { fs.closeSync(current.fd); }
+}
+
+function updateAlreadyPresent(scope, page) {
+  if (!page.updateLink) return false;
+  const { content } = readVaultFile(scope.vaultRoot, page.path, MAX_PAGE_BYTES);
+  return content.includes(page.updateLink);
 }
 
 export function createIngestBatch({ agentDir, getScope }) {
@@ -247,7 +254,8 @@ export function createIngestBatch({ agentDir, getScope }) {
         signal?.throwIfAborted();
         const receipt = store.read('ingest', id);
         if (!Array.isArray(receipt?.created)) throw new Error('主题投影所需的摄取收据无效');
-        for (const file of receipt.created) {
+        const files = [...new Set([...receipt.created, ...(Array.isArray(receipt.updated) ? receipt.updated : [])])];
+        for (const file of files) {
           if (typeof file === 'string' && /^(?:sources|entities|concepts)\/[\p{L}\p{N}\p{M}-]+\.md$/u.test(file) && existingPage(scope, file)) {
             pages.set(file, { path: file, topic: Object.hasOwn(placement, file) ? placement[file] : null });
           }
@@ -262,15 +270,10 @@ export function createIngestBatch({ agentDir, getScope }) {
       const scope = getScope();
       return access(scope, false, store => {
         if (!store) return [];
-        const organized = new Set(store.ids('applied').flatMap(id => {
-          const receipt = store.read('applied', id);
-          if (!Array.isArray(receipt?.sourceIds)) throw new Error('单页应用记录无效');
-          return receipt.sourceIds;
-        }));
         return store.ids('source').flatMap(id => {
           signal?.throwIfAborted();
           const { source, offset } = current(store, id, scope, signal);
-          return usable(source) && !organized.has(id) && offset < source.bytes
+          return usable(source) && offset < source.bytes
             ? [{ id, title: source.title, bytes: source.bytes, offset, capturedAt: source.capturedAt }] : [];
         }).sort((a, b) => a.capturedAt.localeCompare(b.capturedAt) || a.id.localeCompare(b.id));
       });
@@ -334,12 +337,21 @@ export function createIngestBatch({ agentDir, getScope }) {
     },
     draft(id, offset, signal) {
       signal?.throwIfAborted();
-      return access(getScope(), false, store => {
+      const scope = getScope();
+      return access(scope, false, store => {
         const source = readSource(store, id);
         const draft = draftFor(store, source, offset);
         if (!draft) throw new Error('暂无该资料段的整理草稿');
         return { sourceId: id, draftId: draft.id, revision: draft.payloadHash, coverage: draft.coverage,
-          pages: pagesFor(store, source, draft).map(({ path, body }) => ({ path, body })) };
+          pages: pagesFor(store, source, draft).map(page => {
+            const exists = existingPage(scope, page.path);
+            if (exists && !page.primary) {
+              return updateAlreadyPresent(scope, page)
+                ? { path: page.path, body: `（已有页面，本次来源已记录）\n\n${page.updateBody}` }
+                : { path: page.path, body: `（已有页面，将追加到 ## ${page.updateHeading}）\n\n${page.updateBody}` };
+            }
+            return { path: page.path, body: page.body };
+          }) };
       });
     },
     /** @param {string} id @param {number} offset
@@ -429,18 +441,29 @@ export function createIngestBatch({ agentDir, getScope }) {
       });
     };
     const created = [];
+    const updated = [];
     const ready = [];
+    const recheckAssociated = () => {
+      check();
+      if (ready.some(file => !existingPage(scope, file))) throw new Error('关联页在来源页发布前缺失');
+    };
     for (const page of pages) {
       check();
-      if (existingPage(scope, page.path, existing ? undefined : page.canonical)) {
-        if (page.primary && !existing && !matchesPage(scope, page)) return { status: 'conflict', path: page.path, created };
+      const exists = existingPage(scope, page.path, existing ? undefined : page.canonical);
+      if (exists) {
+        if (page.primary) {
+          if (!existing && !matchesPage(scope, page)) return { status: 'conflict', path: page.path, created, updated };
+        } else if (!updateAlreadyPresent(scope, page)) {
+          const updatePage = { ...page, mode: 'section', heading: page.updateHeading, body: page.updateBody };
+          const outcome = await publish(updatePage, draft, recheckAssociated);
+          if (!['updated', 'created', 'unchanged'].includes(outcome.status)) {
+            return { status: outcome.status, path: page.path, created, updated };
+          }
+          if (outcome.status !== 'unchanged') updated.push(page.path);
+        }
       } else {
-        const recheck = () => {
-          check();
-          if (page.primary && ready.some(file => !existingPage(scope, file))) throw new Error('关联页在来源页发布前缺失');
-        };
-        const outcome = await publish(page, draft, recheck);
-        if (outcome.status !== 'created') return { status: outcome.status, path: page.path, created };
+        const outcome = await publish(page, draft, recheckAssociated);
+        if (outcome.status !== 'created') return { status: outcome.status, path: page.path, created, updated };
         created.push(page.path);
       }
       ready.push(page.path);
@@ -448,14 +471,14 @@ export function createIngestBatch({ agentDir, getScope }) {
     check();
     if (!pages.every(page => existingPage(scope, page.path))) throw new Error('发布过程中页面缺失；整理仍可重试');
     const nextOffset = access(scope, true, store => {
-      const generated = pages.filter(page => created.includes(page.path) || matchesPage(scope, page)).map(page => page.path);
-      const { record } = store.publish('ingest', draft.id, { payloadHash: draft.payloadHash, created: generated });
+      const generated = pages.map(page => page.path);
+      const { record } = store.publish('ingest', draft.id, { payloadHash: draft.payloadHash, created: generated, updated });
       if (!record || record.payloadHash !== draft.payloadHash) throw new Error('摄取收据未确认，请重试');
       const next = progress(store, source, scope, signal);
       if (next === source.bytes) store.publish('ingest-complete', source.id, { sourceHash: source.sha256, sourcePage: pagesByPath.at(-1) });
       return next;
     });
-    return { status: 'created', pages: pagesByPath, created, coverage: draft.coverage, nextOffset,
+    return { status: 'created', pages: pagesByPath, created, updated, coverage: draft.coverage, nextOffset,
       complete: nextOffset === source.bytes };
   }
 }

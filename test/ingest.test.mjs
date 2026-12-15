@@ -21,7 +21,7 @@ function fixture(t) {
   fs.mkdirSync(path.join(vaultRoot, 'notes'));
   fs.mkdirSync(agentDir, { mode: 0o700 });
   const scope = { cwd: vaultRoot, vaultRoot, identity: 'fixture', excludePaths: ['excluded'] };
-  const open = (overrides = {}) => createIngest({ agentDir, getScope: () => ({ ...scope }), parseExcludes: () => scope.excludePaths, ...overrides });
+  const open = (overrides = {}) => createIngest({ agentDir, getScope: () => ({ ...scope }), ...overrides });
   return { work, vaultRoot, agentDir, scope, open };
 }
 
@@ -241,9 +241,7 @@ test('HTTPS revalidates each approved redirect, socket peer, MIME, and decompres
 test('long UTF-8 sources round-trip across page limits and remain available for evidence', async t => {
   const f = fixture(t);
   const service = f.open();
-  const crossBoundary = 'A'.repeat(64 * 1024 - 6) + 'first\r\nsecond';
   const text = 'A'.repeat(SOURCE_CHUNK_BYTES - 1) + '冰'.repeat(1_100_000) + '\nAn observation on the last page.';
-  const crossing = await service.capture({ kind: 'text', text: crossBoundary });
   const { source } = await service.capture({ kind: 'text', text });
   assert.ok(source.bytes > 3 * 1024 * 1024);
   assert.throws(() => service.read(source.id, undefined, SOURCE_CHUNK_BYTES), /UTF-8/);
@@ -257,10 +255,6 @@ test('long UTF-8 sources round-trip across page limits and remain available for 
     offset = page.nextOffset;
   } while (offset !== null);
   assert.equal(assembled, text);
-  assert.match((await service.propose({ path: 'notes/paged.md', pageKind: 'summary', title: 'Paged evidence', related: [], claims: [
-    { sourceId: source.id, statement: 'A late observation is present.', quote: 'An observation on the last page.', uncertain: true },
-    { sourceId: crossing.source.id, statement: 'Two lines cross an I/O boundary.', quote: 'first\nsecond', uncertain: true },
-  ] })).content, /An observation on the last page/);
 });
 
 test('keeps full local files over 32 MiB with separate source body and metadata', async t => {
@@ -477,46 +471,4 @@ test('isolated converter terminates on its deadline and propagates caller cancel
     abort.abort();
     await assert.rejects(processing, { name: 'AbortError' });
   }));
-});
-
-test('proposal publish preserves the draft on scope/approval failure and reports an incomplete receipt', async t => {
-  const f = fixture(t);
-  const service = f.open();
-  const grantDir = path.join(f.agentDir, 'extension-data', 'pi-obsidian-wiki');
-  const text = 'Synthetic evidence remains unchanged.';
-  const { source } = await service.capture({ kind: 'text', text });
-  const draft = await service.propose({ path: 'notes/traceable.md', title: 'Traceable observation', pageKind: 'summary', related: [],
-    claims: [{ statement: 'An observation is available.', sourceId: source.id, quote: text, uncertain: true }] });
-  const target = path.join(f.vaultRoot, draft.path);
-  const grant = path.join(grantDir, 'ingest-write-grant.json');
-  const authorize = () => fs.writeFileSync(grant, JSON.stringify({ projectRoot: f.vaultRoot, vaultRoot: f.vaultRoot }), { mode: 0o600 });
-  authorize();
-  assert.equal((await service.apply(draft.id)).status, 'confirmation-required');
-  assert.equal((await service.apply(draft.id, undefined, async () => { fs.unlinkSync(grant); return true; })).status, 'grant-changed');
-  authorize();
-  const aborted = new AbortController();
-  assert.equal((await service.apply(draft.id, aborted.signal, async () => { aborted.abort(); return true; })).status, 'cancelled');
-  assert.equal(fs.existsSync(target), false);
-  assert.deepEqual(service.inspect(draft.id), draft);
-  assert.deepEqual(service.pending(), [source]);
-  const ingestRoot = path.join(grantDir, 'ingest');
-  const body = path.join(ingestRoot, fs.readdirSync(ingestRoot)[0], `source-${source.id}`, 'extracted.md');
-  assert.equal((await service.apply(draft.id, undefined, async () => {
-    fs.writeFileSync(body, text.replace('Synthetic', 'Altered!!'));
-    return true;
-  })).status, 'failed');
-  assert.equal(fs.existsSync(target), false);
-  fs.writeFileSync(body, text);
-  const linkSync = fs.linkSync;
-  fs.linkSync = (from, to) => {
-    if (to.endsWith('/applied-' + draft.id + '.json')) throw Object.assign(new Error('synthetic refusal'), { code: 'ENOSPC' });
-    return linkSync(from, to);
-  };
-  try {
-    assert.equal((await service.apply(draft.id, undefined, yes)).status, 'created-receipt-incomplete');
-  } finally { fs.linkSync = linkSync; }
-  assert.equal(fs.readFileSync(target, 'utf8'), draft.content);
-  assert.deepEqual(service.pending(), [source]);
-  assert.deepEqual(service.inspect(draft.id), draft);
-  assert.equal((await service.apply(draft.id, undefined, async () => assert.fail('a retry must stop on conflict'))).status, 'conflict');
 });

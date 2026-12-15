@@ -1,7 +1,7 @@
 import { getAgentDir, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { isAbsolute } from "node:path";
 import { registerAutoRecall } from "./lifecycle/index.ts";
-import { registerWikiEnsurePage, registerWikiEventReport, registerWikiLint, registerWikiRead, registerWikiReindex, registerWikiReindexEmbeddings, registerWikiSearch, registerWikiStatus } from "./tools/index.ts";
+import { registerWikiEnsurePage, registerWikiEventReport, registerWikiLint, registerWikiRead, registerWikiReindex, registerWikiReindexEmbeddings, registerWikiSearch, registerWikiStatus, registerWikiWrite } from "./tools/index.ts";
 import { createWikiSearchRuntime } from "./wiki-runtime.ts";
 import { registerWikiIngest } from "./tools/wiki-ingest.ts";
 
@@ -10,29 +10,22 @@ function registerWiki(pi: Parameters<ExtensionFactory>[0], agentDir: string) {
   const wiki = createWikiSearchRuntime(agentDir);
   registerAutoRecall(pi, wiki);
   registerWikiSearch(pi, wiki);
+  registerWikiWrite(pi, wiki);
   registerWikiRead(pi, wiki);
+  registerWikiEnsurePage(pi, wiki);
   registerWikiReindexEmbeddings(pi, wiki);
   registerWikiReindex(pi, wiki);
   registerWikiStatus(pi, agentDir);
   registerWikiLint(pi);
   registerWikiEventReport(pi);
-  return wiki;
+  registerWikiIngest(pi, agentDir);
 }
 
-/** SDK callers supply their loader/session agentDir for read-side features and cache maintenance. */
+/** SDK callers supply their loader/session agentDir for indexes and per-agent private data. */
 export function createWikiExtension({ agentDir }: { agentDir: string }): ExtensionFactory {
-  return pi => {
-    registerWiki(pi, agentDir);
-    registerWikiIngest(pi, agentDir, false);
-  };
+  return pi => registerWiki(pi, agentDir);
 }
 
-// Standard CLI uses this same process-level agent choice. Loading this entry via
-// an arbitrary SDK host is not evidence that its loader/session use that agent.
-const cli: ExtensionFactory = pi => {
-  const agentDir = getAgentDir();
-  const wiki = registerWiki(pi, agentDir);
-  registerWikiEnsurePage(pi, wiki);
-  registerWikiIngest(pi, agentDir, true);
-};
+// Standard CLI uses this same process-level agent choice.
+const cli: ExtensionFactory = pi => registerWiki(pi, getAgentDir());
 export default cli;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 const EXCLUDED_NAMES = new Set(['raw', '@eaDir', '#recycle', 'node_modules']);
+export const MAX_PAGE_BYTES = 64 * 1024;
 
 export function normalizeVaultPath(relativePath) {
   if (typeof relativePath !== 'string' || path.posix.isAbsolute(relativePath) ||

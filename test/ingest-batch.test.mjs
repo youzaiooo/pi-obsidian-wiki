@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createIngest } from '../src/ingest.mjs';
 import { createIngestBatch, DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, SYNTHESIS_MAX_CHARS } from '../src/ingest-batch.mjs';
-import { ensureProjectPage } from '../src/ensure-page.mjs';
+import { writeVaultPage } from '../src/vault-write.mjs';
 import { loadOrRefreshIndex } from '../src/index/builder.mjs';
 
 function fixture(t) {
@@ -14,12 +14,14 @@ function fixture(t) {
   const agentDir = path.join(root, 'agent');
   fs.mkdirSync(path.join(vault, '.pi-wiki'), { recursive: true });
   fs.mkdirSync(path.join(agentDir, 'extension-data/pi-obsidian-wiki'), { mode: 0o700, recursive: true });
-  fs.writeFileSync(path.join(agentDir, 'extension-data/pi-obsidian-wiki/ingest-write-grant.json'), JSON.stringify({ projectRoot: vault, vaultRoot: vault }), { mode: 0o600 });
   const scope = { cwd: vault, vaultRoot: vault, identity: 'batch', excludePaths: [] };
-  const service = createIngest({ agentDir, getScope: () => scope, parseExcludes: () => [] });
+  const service = createIngest({ agentDir, getScope: () => scope });
   const batch = createIngestBatch({ agentDir, getScope: () => scope });
-  const publish = (page, _draft, check) => ensureProjectPage({ agentDir, getCwd: () => vault, isTrusted: () => true,
-    path: page.path, content: page.body, createParents: true, ingestionScope: { ...scope, check }, parseExcludes: () => [], confirm: async () => true });
+  const publish = (page, _draft, check) => {
+    check?.();
+    return writeVaultPage({ vaultRoot: vault, relativePath: page.path, content: page.body,
+      mode: page.mode ?? 'create', heading: page.heading });
+  };
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return { root, vault, service, batch, publish };
 }
@@ -28,7 +30,7 @@ const synthesis = () => ({ summary: 'The source observes an instrument reading.\
   key_takeaways: ['The instrument measured 42.'], entities: [{ title: 'Mira Station', description: 'An observatory.' }],
   concepts: [{ title: 'Spectral Reading', definition: 'A measurement.' }], quotes: [{ text: evidence }], contradictions: ['The earlier log says 41.'] });
 
-test('batch pending order is stable and canonical publication preserves existing notes', async t => {
+test('batch pending order is stable and publication appends new source to existing notes', async t => {
   const f = fixture(t);
   assert.equal(DEFAULT_BATCH_SIZE, 3);
   assert.equal(MAX_BATCH_SIZE, 5);
@@ -45,12 +47,15 @@ test('batch pending order is stable and canonical publication preserves existing
   const outcome = await f.batch.apply(source.id, 0, f.publish);
   assert.equal(outcome.complete, true);
   assert.equal(outcome.created.length, 2);
+  assert.deepEqual(outcome.updated, ['entities/mira-station.md']);
   const summary = fs.readFileSync(path.join(f.vault, `sources/${source.id}.md`), 'utf8');
   assert.match(summary, /status: ingested/);
   assert.match(summary, /矛盾与张力[\s\S]*fr-FR/);
   assert.match(summary, /\[\[entities\/mira-station\]\]/);
   assert.doesNotMatch(summary, /!\[\[private\]\]|<img|https:\/\//);
-  assert.equal(fs.readFileSync(existing, 'utf8'), '# Mira Station\nExisting curated note.\n');
+  const updatedExisting = fs.readFileSync(existing, 'utf8');
+  assert.match(updatedExisting, /^# Mira Station\nExisting curated note\./);
+  assert.match(updatedExisting, new RegExp(`## 来源[\\s\\S]*${source.id}`));
   assert.match(fs.readFileSync(path.join(f.vault, 'concepts/spectral-reading.md'), 'utf8'), new RegExp(source.id));
   assert.equal(f.batch.pending().length, 5);
   assert.equal(f.service.pending().length, 5);
