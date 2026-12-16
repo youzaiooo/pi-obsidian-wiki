@@ -166,7 +166,7 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string) {
     const batchSize = params.batchSize ?? params.batch_size ?? DEFAULT_BATCH_SIZE;
     if ((params.sourceId && params.source_id && params.sourceId !== params.source_id) ||
         (params.batchSize && params.batch_size && params.batchSize !== params.batch_size)) throw new Error("摄取参数冲突");
-    const { config } = getProjectWikiVault(ctx);
+    const { config } = getProjectWikiVault(ctx, agentDir);
     const service = batch(ctx);
     const pending: SourceRow[] = service.pending(signal);
     const selected = (sourceId ? pending.filter(item => item.id === sourceId) : pending)
@@ -208,7 +208,7 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string) {
     signal?.throwIfAborted();
     if (accepted !== approve || closing) return result("模型外发已取消。", { status: "cancelled" }, true);
     const check = () => {
-      if (closing || serviceForScope(ctx) !== initialScope || JSON.stringify(getProjectWikiVault(ctx).config.ingestion) !== JSON.stringify(config.ingestion)) {
+      if (closing || serviceForScope(ctx) !== initialScope || JSON.stringify(getProjectWikiVault(ctx, agentDir).config.ingestion) !== JSON.stringify(config.ingestion)) {
         throw new Error("摄取作用域或配置已变化，请重新确认");
       }
       const live = resolved.registry.find(resolved.model.provider, resolved.model.id);
@@ -288,7 +288,7 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string) {
     parameters: Type.Object({ sourceId: Id, offset: Type.Optional(Offset) }, strict),
     async execute(_id, { sourceId, offset }, signal, _update, ctx) {
       try {
-        const { ingestion } = getProjectWikiVault(ctx).config;
+        const { ingestion } = getProjectWikiVault(ctx, agentDir).config;
         const service = batch(ctx);
         const entry = service.get(sourceId);
         const { text, coverage } = await service.window(sourceId, offset ?? entry.offset, ingestion.maxChars, signal);
@@ -303,7 +303,7 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string) {
     parameters: Type.Object({ sourceId: Id, offset: Offset, end: Offset, revise: Type.Optional(Id), synthesis: Type.Unsafe<unknown>(SYNTHESIS_SCHEMA as TSchema) }, strict),
     async execute(_id, { sourceId, offset, end, revise, synthesis }, signal, _update, ctx) {
       try {
-        const { ingestion } = getProjectWikiVault(ctx).config;
+        const { ingestion } = getProjectWikiVault(ctx, agentDir).config;
         const draft = await batch(ctx).stage(sourceId, offset, async () => synthesis,
           { end, revise, signal, language: ingestion.synthesisLanguage ?? "", maxChars: ingestion.maxChars });
         return result("草稿保存在当前 agent 私有区。用 wiki_review_ingest 审阅。", draft);
@@ -316,7 +316,7 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string) {
     async execute(_id, { rebuild = false }, signal, _update, ctx) {
       try {
         signal?.throwIfAborted();
-        const { ingestion } = getProjectWikiVault(ctx).config;
+        const { ingestion } = getProjectWikiVault(ctx, agentDir).config;
         const service = batch(ctx);
         if (rebuild) service.refreshTopics(ingestion.topicPlacement, signal);
         const pages: { path: string; topic: string | null }[] = service.topics(ingestion.topicPlacement, signal);
@@ -363,7 +363,7 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string) {
         let topics = "disabled";
         if (success) {
           try {
-            const { ingestion } = getProjectWikiVault(ctx).config;
+            const { ingestion } = getProjectWikiVault(ctx, agentDir).config;
             if (Object.keys(ingestion.topicPlacement).length) {
               if (serviceForScope(ctx) !== JSON.stringify(scope)) throw new Error("目标 Wiki 作用域已变化");
               batch(ctx).refreshTopics(ingestion.topicPlacement, signal);
@@ -383,12 +383,12 @@ export function registerWikiIngest(pi: ExtensionAPI, agentDir: string) {
         if (success && outcome.pages && refreshEmbeddings) {
           const getScope = () => {
             if (serviceForScope(ctx) !== JSON.stringify(scope)) throw new Error("目标 Wiki 作用域已变化");
-            const { config } = getProjectWikiVault(ctx);
+            const { config } = getProjectWikiVault(ctx, agentDir);
             return { vaultPath: scope.vaultRoot, options: { ...getWikiIndexOptions(agentDir, scope.vaultRoot), ...config.index },
               provider: getEmbeddingProvider(scope.vaultRoot, config.semantic) };
           };
           try {
-            const { config } = getProjectWikiVault(ctx);
+            const { config } = getProjectWikiVault(ctx, agentDir);
             const destination = getEmbeddingDestination(scope.vaultRoot, config.semantic);
             if (!destination) embeddings = "disabled";
             else {

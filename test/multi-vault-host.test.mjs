@@ -70,3 +70,33 @@ test('synthetic project allowlist searches/reads by vault label and personal sta
   const malicious = await unconfiguredRuntime.search({ cwd: maliciousProject, isProjectTrusted: () => true }, 'Personal unique', 10);
   assert.equal(malicious.totalMatches, 0, 'project configuration cannot name or probe a machine path');
 });
+
+test('agent 级 default-vault.json 固定 Wiki，忽略 cwd 与项目信任', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pi-wiki-default-vault-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const agentDir = path.join(root, 'agent');
+  const dataDir = path.join(agentDir, 'extension-data', 'pi-obsidian-wiki');
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(agentDir, 'extension-data'), 0o700);
+  fs.chmodSync(dataDir, 0o700);
+  const vault = path.join(root, 'fixed-vault');
+  fs.mkdirSync(path.join(vault, '.pi-wiki'), { recursive: true });
+  fs.mkdirSync(path.join(vault, 'notes'));
+  fs.writeFileSync(path.join(vault, '.pi-wiki/config.json'), '{}');
+  fs.writeFileSync(path.join(vault, 'notes/fixed.md'), '# Fixed vault target');
+  const configFile = path.join(dataDir, 'default-vault.json');
+  fs.writeFileSync(configFile, JSON.stringify({ root: vault }));
+  fs.chmodSync(configFile, 0o600);
+  const otherCwd = path.join(root, 'other-project');
+  fs.mkdirSync(otherCwd);
+  const ctx = { cwd: otherCwd, isProjectTrusted: () => false };
+  const { getProjectWikiVault, getWikiVault, createWikiSearchRuntime } = await import('../src/wiki-runtime.ts');
+  assert.equal(getProjectWikiVault(ctx, agentDir).vault.root, vault);
+  assert.equal(getWikiVault(ctx, agentDir).scopes[0].root, vault);
+  const runtime = createWikiSearchRuntime(agentDir);
+  const result = await runtime.search(ctx, 'Fixed vault target', 5);
+  assert.equal(result.results[0].path, 'notes/fixed.md');
+  assert.equal((await runtime.read(ctx, undefined, 'notes/fixed.md', 1000)).page.content, '# Fixed vault target');
+  fs.chmodSync(configFile, 0o644);
+  assert.throws(() => getProjectWikiVault(ctx, agentDir), /0600/);
+});

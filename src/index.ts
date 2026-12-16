@@ -10,13 +10,13 @@ function registerWiki(pi: Parameters<ExtensionFactory>[0], agentDir: string) {
   const wiki = createWikiSearchRuntime(agentDir);
   registerAutoRecall(pi, wiki);
   registerWikiSearch(pi, wiki);
-  registerWikiWrite(pi, wiki);
+  registerWikiWrite(pi, wiki, agentDir);
   registerWikiRead(pi, wiki);
-  registerWikiEnsurePage(pi, wiki);
+  registerWikiEnsurePage(pi, wiki, agentDir);
   registerWikiReindexEmbeddings(pi, wiki);
   registerWikiReindex(pi, wiki);
   registerWikiStatus(pi, agentDir);
-  registerWikiLint(pi);
+  registerWikiLint(pi, agentDir);
   registerWikiEventReport(pi);
   registerWikiIngest(pi, agentDir);
 }

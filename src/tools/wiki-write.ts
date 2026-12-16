@@ -3,7 +3,7 @@ import { Type } from "typebox";
 import { writeVaultPage } from "../vault-write.mjs";
 import { getProjectWikiVault, wikiToolError, type WikiSearchRuntime } from "../wiki-runtime.ts";
 
-export function registerWikiWrite(pi: ExtensionAPI, wiki: WikiSearchRuntime): void {
+export function registerWikiWrite(pi: ExtensionAPI, wiki: WikiSearchRuntime, agentDir: string): void {
   pi.registerTool({
     name: "wiki_write",
     label: "Wiki Write",
@@ -28,7 +28,7 @@ export function registerWikiWrite(pi: ExtensionAPI, wiki: WikiSearchRuntime): vo
     async execute(_id, params, signal, _update, ctx) {
       try {
         signal?.throwIfAborted();
-        const { vault, config } = getProjectWikiVault(ctx);
+        const { vault, config } = getProjectWikiVault(ctx, agentDir);
         const outcome = writeVaultPage({
           vaultRoot: vault.root,
           relativePath: params.path,

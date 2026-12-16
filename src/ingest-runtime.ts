@@ -5,7 +5,7 @@ import { getProjectWikiVault } from "./wiki-runtime.ts";
 
 export function wikiIngestForContext(agentDir: string, ctx: ExtensionContext) {
   const getScope = () => {
-    const { vault, config } = getProjectWikiVault(ctx);
+    const { vault, config } = getProjectWikiVault(ctx, agentDir);
     const cwd = realpathSync(ctx.cwd);
     const identity = [cwd, vault.root, vault.dotWiki].map(dir => {
       const stat = lstatSync(dir, { bigint: true });

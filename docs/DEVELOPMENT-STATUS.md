@@ -8,7 +8,7 @@
 - **写入**：`wiki_write` 支持新建、整页替换、追加和按章节插入；修改前自动备份到 `.pi-wiki/backups/`，写入后刷新索引。路径限制在 Vault 内，拒绝符号链接和排除目录。
 - **规范页**：`wiki_ensure_page` 按类型和标题创建规范页，支持 frontmatter、模板和双链校验；只新建不覆盖。
 - **摄取**：文本/文件/HTTPS 捕获、格式提取、后台或当前会话整理、审阅和提交；提交会创建新页面并更新已存在的实体/概念页。
-- **多 agent**：所有索引和私有摄取记录位于各 agent 的 `agentDir` 下；项目 Vault 通过当前目录的 `.pi-wiki/` 标记发现；可选 personal 来源见 `MULTI-VAULT.md`。
+- **多 agent**：所有索引和私有摄取记录位于各 agent 的 `agentDir` 下；优先使用 `<agentDir>/extension-data/pi-obsidian-wiki/default-vault.json` 固定默认 Vault，否则从当前目录 `.pi-wiki/` 标记发现；可选 personal 来源见 `MULTI-VAULT.md`。
 - **维护与诊断**：`wiki_status`、`wiki_lint`、`wiki_reindex`、`wiki_reindex_embeddings`、`wiki_event_report`。
 
 ## 明确不提供

@@ -41,6 +41,18 @@ pi --approve -e /path/to/pi-obsidian-wiki/src/index.ts
 }
 ```
 
+## 固定默认 Vault（按 agent）
+
+默认从 Pi 会话的当前工作目录向上查找 `.pi-wiki/`。也可以为某个 agent 固定一个默认 Vault，不再依赖启动目录：
+
+`<agentDir>/extension-data/pi-obsidian-wiki/default-vault.json`（权限 `0600`）：
+
+```json
+{"root":"/absolute/canonical/vault"}
+```
+
+该 agent 的 `wiki_*` 工具和自动召回都会使用这个 Vault；文件不存在时才回退到当前目录检测。个人 Vault allowlist（`personal-vault.json`）仍然只在没有固定默认 Vault 的项目 Vault 场景下使用。
+
 ## 工具
 
 | 工具 | 用途 |

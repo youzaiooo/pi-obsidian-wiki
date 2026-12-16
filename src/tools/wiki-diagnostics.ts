@@ -34,7 +34,7 @@ export function registerWikiStatus(pi: ExtensionAPI, agentDir: string): void {
     async execute(_id, _params, signal, _onUpdate, ctx) {
       try {
         signal?.throwIfAborted();
-        const { vault, config } = getProjectWikiVault(ctx);
+        const { vault, config } = getProjectWikiVault(ctx, agentDir);
         const report = inspectWikiStatus(vault.root, realpathSync(agentDir), config, signal);
         const selectedExcludes = config.index.excludePaths.slice(0, 10);
         const vaultPath = clipWikiDiagnostic(vault.root, 1024);
@@ -59,7 +59,7 @@ export function registerWikiStatus(pi: ExtensionAPI, agentDir: string): void {
   });
 }
 
-export function registerWikiLint(pi: ExtensionAPI): void {
+export function registerWikiLint(pi: ExtensionAPI, agentDir: string): void {
   pi.registerTool({
     name: "wiki_lint",
     label: "Wiki Lint",
@@ -70,10 +70,10 @@ export function registerWikiLint(pi: ExtensionAPI): void {
     async execute(_id, _params, signal, _onUpdate, ctx) {
       try {
         signal?.throwIfAborted();
-        const { vault, config } = getProjectWikiVault(ctx);
+        const { vault, config } = getProjectWikiVault(ctx, agentDir);
         const report = await lintWikiVault(vault.root, { excludePaths: config.index.excludePaths, signal });
         signal?.throwIfAborted();
-        const current = getProjectWikiVault(ctx);
+        const current = getProjectWikiVault(ctx, agentDir);
         if (vault.root !== current.vault.root || JSON.stringify(config.index.excludePaths) !== JSON.stringify(current.config.index.excludePaths)) {
           throw Object.assign(new Error("Wiki 范围已变化"), { code: "SCOPE_CHANGED" });
         }

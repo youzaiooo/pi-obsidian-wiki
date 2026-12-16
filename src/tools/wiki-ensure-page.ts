@@ -27,7 +27,7 @@ const canonicalParameters = Type.Object({
   sources: Type.Optional(Type.Array(Type.String({ pattern: "^[a-f0-9]{64}$" }))),
 }, strict);
 
-export function registerWikiEnsurePage(pi: ExtensionAPI, wiki: WikiSearchRuntime): void {
+export function registerWikiEnsurePage(pi: ExtensionAPI, wiki: WikiSearchRuntime, agentDir: string): void {
   pi.registerTool({
     name: "wiki_ensure_page",
     label: "Wiki Ensure Page",
@@ -38,7 +38,7 @@ export function registerWikiEnsurePage(pi: ExtensionAPI, wiki: WikiSearchRuntime
     parameters: Type.Union([legacyParameters, canonicalParameters]),
     async execute(_id, params, signal, _onUpdate, ctx) {
       try {
-        const { vault, config } = getProjectWikiVault(ctx);
+        const { vault, config } = getProjectWikiVault(ctx, agentDir);
         let path: string;
         let content: string;
         let format: "text" | "template" = "text";

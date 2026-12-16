@@ -28,6 +28,7 @@ export {
 // Vault detection
 export {
   detectVault,
+  loadDefaultVault,
   clearVaultCache,
   isVault,
   getVaultCacheStats,
