@@ -30,7 +30,9 @@
     "extensions": [
       "./src/index.ts"
     ],
-    "skills": [],
+    "skills": [
+      "./skills"
+    ],
     "prompts": [],
     "themes": []
   },
